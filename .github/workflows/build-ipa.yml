@@ -1,0 +1,69 @@
+name: Build iOS IPA
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    name: 编译并打包无签名 IPA
+    runs-on: macos-latest
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 查看 Xcode 版本
+        run: xcodebuild -version
+
+      - name: 安装 XcodeGen
+        run: brew install xcodegen
+
+      - name: 生成 Xcode 工程
+        run: xcodegen generate
+
+      - name: 编译无签名 iOS 应用
+        run: |
+          xcodebuild \
+            -project QingJiZhang.xcodeproj \
+            -scheme QingJiZhang \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            AD_HOC_CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: 打包生成 IPA
+        run: |
+          rm -rf Payload QingJiZhang.ipa
+          mkdir -p Payload
+          cp -r build/Build/Products/Release-iphoneos/QingJiZhang.app Payload/
+          zip -r -9 QingJiZhang.ipa Payload
+          ls -lh QingJiZhang.ipa
+
+      - name: 上传 IPA 构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: QingJiZhang-IPA
+          path: QingJiZhang.ipa
+          retention-days: 30
+
+      - name: 发布到 GitHub Releases（方便手机直接下载）
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: 轻记账 最新版 IPA
+          body: |
+            自动编译的无签名 `.ipa` 安装包，可直接通过 **SideStore** 安装使用。
+          files: QingJiZhang.ipa
+          make_latest: true
