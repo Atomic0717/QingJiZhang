@@ -197,7 +197,7 @@ struct LedgerTabView: View {
                     Text(Formatters.currency(monthBalance))
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
-                        .foregroundStyle(monthBalance >= 0 ? .primary : .red)
+                        .foregroundStyle(monthBalance >= 0 ? Color.primary : Color.red)
                 }
 
                 Spacer()
@@ -252,7 +252,7 @@ struct LedgerTabView: View {
                         Text(isOver ? "超支 \(Formatters.currency(abs(remaining)))" : "剩余 \(Formatters.currency(remaining))")
                             .font(.caption.weight(.semibold))
                             .monospacedDigit()
-                            .foregroundStyle(isOver ? .red : .primary)
+                            .foregroundStyle(isOver ? Color.red : Color.primary)
                     }
 
                     GeometryReader { geo in
@@ -367,7 +367,7 @@ struct LedgerTabView: View {
             Text(Formatters.signedCurrency(tx.amount, type: tx.type))
                 .font(.body.weight(.semibold))
                 .monospacedDigit()
-                .foregroundStyle(tx.type == .expense ? .primary : .green)
+                .foregroundStyle(tx.type == .expense ? Color.primary : Color.green)
         }
         .padding(.vertical, 3)
     }
