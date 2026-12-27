@@ -22,8 +22,16 @@ jobs:
       - name: 查看 Xcode 版本
         run: xcodebuild -version
 
-      - name: 安装 XcodeGen
-        run: brew install xcodegen
+      - name: 快速安装 XcodeGen（直下预编译包）
+        run: |
+          curl -fsSL https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip -o xcodegen.zip
+          unzip -q xcodegen.zip
+          (cd xcodegen && sudo ./install.sh)
+          rm -rf xcodegen xcodegen.zip
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
 
       - name: 生成 Xcode 工程
         run: xcodegen generate
@@ -62,8 +70,18 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: 轻记账 最新版 IPA
+          name: 轻记账 v1.1.0 最新版 IPA
           body: |
-            自动编译的无签名 `.ipa` 安装包，可直接通过 **SideStore** 安装使用。
+            轻记账 v1.1.0 自动编译的无签名 `.ipa` 安装包，可直接通过 **SideStore** 覆盖安装（保留已有账单数据）。
+
+            本次更新亮点：
+            - 支付截图离线 OCR 识别记账（快捷指令「截屏 → 截图识别记账」+ App 内相册识图，自动提取金额/商户/分类并弹窗校对修改）
+            - 内置 Apple 快捷指令「快捷记一笔」（不额外占 SideStore App ID）
+            - 周期固定账单（每月/每周到期自动入账）
+            - 记账高频备注一键点选
+            - 首页月度收支日历热力图
+            - 统计页分类点击下钻、环比对比、单笔大额 Top 5
+            - 定期 JSON 备份提醒与红点提示
+            - 6 套精选自定义主题强调色
           files: QingJiZhang.ipa
           make_latest: true
