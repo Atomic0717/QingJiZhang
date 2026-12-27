@@ -8,20 +8,6 @@ struct SettingsTabView: View {
     @AppStorage("backupReminderDays") private var backupReminderDays: Int = BackupReminderInterval.biweekly.rawValue
 
     @State private var showBudgetSheet = false
-    @State private var showExporter = false
-    @State private var exportDocument = TextExportDocument(text: "")
-    @State private var exportContentType: UTType = .commaSeparatedText
-    @State private var exportFilename = "qingjizhang.csv"
-    @State private var isExportingJSONBackup = false
-
-    @State private var showImporter = false
-    @State private var pendingImportData: Data?
-    @State private var showImportModeDialog = false
-
-    @State private var showClearConfirm = false
-    @State private var alertTitle = ""
-    @State private var alertMessage = ""
-    @State private var showAlert = false
 
     private var themeAccent: Color {
         (ThemeColorOption(rawValue: themeColorRaw) ?? .blue).color
@@ -31,52 +17,16 @@ struct SettingsTabView: View {
         store.needsBackupReminder(intervalDays: backupReminderDays)
     }
 
-    private var lastBackupSubtitle: String {
-        if let last = store.lastBackupDate {
-            let days = store.daysSinceLastBackup() ?? 0
-            let dateStr = Formatters.fullDateFormatter.string(from: last)
-            return days == 0 ? "今天已备份（\(dateStr)）" : "\(dateStr)（已过去 \(days) 天）"
+    private var backupRowSubtitle: String {
+        if let folder = store.syncFolderName {
+            return "云盘：\(folder)"
         }
-        return "尚未导出过 JSON 备份"
+        return needsBackup ? "建议备份" : "本地"
     }
 
     var body: some View {
         NavigationStack {
             List {
-                // Backup Reminder Alert Card
-                if needsBackup {
-                    Section {
-                        VStack(alignment: .leading, spacing: 10) {
-                            HStack(spacing: 8) {
-                                Image(systemName: "exclamationmark.shield.fill")
-                                    .font(.title3)
-                                    .foregroundStyle(Color.orange)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("建议立即导出 JSON 备份")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(Color.primary)
-                                    Text(lastBackupSubtitle)
-                                        .font(.caption)
-                                        .foregroundStyle(Color.secondary)
-                                }
-                            }
-
-                            Button {
-                                triggerJSONBackupExport()
-                            } label: {
-                                Text("立即备份到「文件」")
-                                    .font(.subheadline.weight(.semibold))
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 8)
-                                    .background(Color.orange, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                    .foregroundStyle(Color.white)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        .padding(.vertical, 4)
-                    }
-                }
-
                 // Budget, Recurring & Shortcuts
                 Section("账本配置") {
                     Button {
@@ -120,25 +70,18 @@ struct SettingsTabView: View {
                     }
                 }
 
-                // Data Backup & Export
-                Section {
-                    Button {
-                        let dateTag = Formatters.filenameDateFormatter.string(from: Date())
-                        exportDocument = TextExportDocument(text: store.generateCSV())
-                        exportContentType = .commaSeparatedText
-                        exportFilename = "轻记账_\(dateTag).csv"
-                        isExportingJSONBackup = false
-                        showExporter = true
-                    } label: {
-                        Label("导出 CSV 表格", systemImage: "tablecells")
-                    }
-
-                    Button {
-                        triggerJSONBackupExport()
+                // Unified Data & Backup Entry
+                Section("数据管理") {
+                    NavigationLink {
+                        DataBackupView()
+                            .environmentObject(store)
                     } label: {
                         HStack {
-                            Label("导出 JSON 完整备份", systemImage: "arrow.up.doc")
+                            Label("数据与备份", systemImage: "externaldrive.badge.icloud")
                             Spacer()
+                            Text(backupRowSubtitle)
+                                .font(.subheadline)
+                                .foregroundStyle(needsBackup ? Color.orange : Color.secondary)
                             if needsBackup {
                                 Circle()
                                     .fill(Color.orange)
@@ -146,24 +89,6 @@ struct SettingsTabView: View {
                             }
                         }
                     }
-
-                    Button {
-                        showImporter = true
-                    } label: {
-                        Label("从 JSON 备份恢复", systemImage: "arrow.down.doc")
-                    }
-
-                    Picker(selection: $backupReminderDays) {
-                        ForEach(BackupReminderInterval.allCases) { interval in
-                            Text(interval.title).tag(interval.rawValue)
-                        }
-                    } label: {
-                        Label("定期备份提醒", systemImage: "bell.badge")
-                    }
-                } header: {
-                    Text("数据备份与导出")
-                } footer: {
-                    Text("上次备份：\(lastBackupSubtitle)。所有数据保存在本机，建议定期导出 JSON 备份以防重装丢数据。")
                 }
 
                 // Appearance & Theme Color
@@ -210,30 +135,12 @@ struct SettingsTabView: View {
                     .padding(.vertical, 4)
                 }
 
-                // Danger Zone
-                Section("数据统计与清理") {
-                    HStack {
-                        Text("累计记录")
-                        Spacer()
-                        Text("\(store.transactions.count) 笔")
-                            .foregroundStyle(Color.secondary)
-                            .monospacedDigit()
-                    }
-
-                    Button(role: .destructive) {
-                        showClearConfirm = true
-                    } label: {
-                        Label("清空所有账单记录", systemImage: "trash")
-                    }
-                    .disabled(store.transactions.isEmpty)
-                }
-
                 // About
                 Section("关于") {
                     HStack {
                         Text("应用版本")
                         Spacer()
-                        Text("轻记账 v1.2.0")
+                        Text("轻记账 v1.3.0")
                             .foregroundStyle(Color.secondary)
                     }
                 }
@@ -245,70 +152,300 @@ struct SettingsTabView: View {
                     .environmentObject(store)
                     .presentationDetents([.medium])
             }
-            .fileExporter(
-                isPresented: $showExporter,
-                document: exportDocument,
-                contentType: exportContentType,
-                defaultFilename: exportFilename
-            ) { result in
-                switch result {
-                case .success:
-                    if isExportingJSONBackup {
-                        store.markBackupCompleted()
+        }
+    }
+}
+
+// MARK: - Unified Data & Backup View (with iCloud Drive Sync Folder)
+
+struct DataBackupView: View {
+    @EnvironmentObject private var store: LedgerStore
+    @AppStorage("backupReminderDays") private var backupReminderDays: Int = BackupReminderInterval.biweekly.rawValue
+    @AppStorage("autoSyncToCloudFolder") private var autoSyncToCloudFolder: Bool = false
+
+    enum ImporterMode {
+        case syncFolder
+        case jsonFile
+    }
+
+    @State private var showExporter = false
+    @State private var exportDocument = TextExportDocument(text: "")
+    @State private var exportContentType: UTType = .commaSeparatedText
+    @State private var exportFilename = "qingjizhang.csv"
+    @State private var isExportingJSONBackup = false
+
+    @State private var showImporter = false
+    @State private var importerMode: ImporterMode = .jsonFile
+    @State private var pendingImportData: Data?
+    @State private var pendingImportFromCloud = false
+    @State private var showImportModeDialog = false
+
+    @State private var showClearConfirm = false
+    @State private var alertTitle = ""
+    @State private var alertMessage = ""
+    @State private var showAlert = false
+
+    private var needsBackup: Bool {
+        store.needsBackupReminder(intervalDays: backupReminderDays)
+    }
+
+    private var lastBackupSubtitle: String {
+        if let last = store.lastBackupDate {
+            let days = store.daysSinceLastBackup() ?? 0
+            let dateStr = Formatters.fullDateFormatter.string(from: last)
+            return days == 0 ? "今天已备份（\(dateStr)）" : "\(dateStr)（已过去 \(days) 天）"
+        }
+        return "尚未备份过数据"
+    }
+
+    private var lastCloudSyncText: String {
+        if let date = store.lastCloudSyncDate {
+            return Formatters.dateTimeFormatter.string(from: date)
+        }
+        return "尚未同步"
+    }
+
+    var body: some View {
+        List {
+            if needsBackup {
+                Section {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.shield.fill")
+                                .font(.title3)
+                                .foregroundStyle(Color.orange)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("建议立即备份账单数据")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Color.primary)
+                                Text(lastBackupSubtitle)
+                                    .font(.caption)
+                                    .foregroundStyle(Color.secondary)
+                            }
+                        }
+
+                        Button {
+                            if store.hasSyncFolderBound {
+                                performCloudBackup()
+                            } else {
+                                triggerJSONBackupExport()
+                            }
+                        } label: {
+                            Text(store.hasSyncFolderBound ? "一键备份到 iCloud 云盘" : "立即导出 JSON 备份")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
+                                .background(Color.orange, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .foregroundStyle(Color.white)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    showInfoAlert(title: "导出成功", message: "文件已保存到指定位置。")
-                case .failure(let error):
-                    showInfoAlert(title: "导出失败", message: error.localizedDescription)
+                    .padding(.vertical, 4)
                 }
             }
-            .fileImporter(
-                isPresented: $showImporter,
-                allowedContentTypes: [.json],
-                allowsMultipleSelection: false
-            ) { result in
-                switch result {
-                case .success(let urls):
-                    guard let url = urls.first else { return }
+
+            // iCloud Drive Sync Folder (works on TrollStore + SideStore without paid entitlement!)
+            Section {
+                if let folderName = store.syncFolderName, store.hasSyncFolderBound {
+                    HStack {
+                        Label("已绑定文件夹", systemImage: "icloud.fill")
+                        Spacer()
+                        Text(folderName)
+                            .foregroundStyle(Color.secondary)
+                    }
+
+                    HStack {
+                        Text("最近云端同步")
+                        Spacer()
+                        Text(lastCloudSyncText)
+                            .foregroundStyle(Color.secondary)
+                            .monospacedDigit()
+                    }
+
+                    Button {
+                        performCloudBackup()
+                    } label: {
+                        Label("立即备份到 iCloud 云盘", systemImage: "icloud.and.arrow.up")
+                    }
+
+                    Button {
+                        pendingImportFromCloud = true
+                        showImportModeDialog = true
+                    } label: {
+                        Label("从 iCloud 云盘拉取恢复", systemImage: "icloud.and.arrow.down")
+                    }
+
+                    Toggle(isOn: $autoSyncToCloudFolder) {
+                        Label("记账后自动更新云盘备份", systemImage: "arrow.clockwise.icloud")
+                    }
+
+                    Button {
+                        importerMode = .syncFolder
+                        showImporter = true
+                    } label: {
+                        Label("更换同步文件夹", systemImage: "folder")
+                    }
+
+                    Button(role: .destructive) {
+                        store.clearSyncFolderBinding()
+                    } label: {
+                        Label("解除云盘文件夹绑定", systemImage: "xmark.icloud")
+                    }
+                } else {
+                    Button {
+                        importerMode = .syncFolder
+                        showImporter = true
+                    } label: {
+                        Label("绑定 iCloud 云盘备份文件夹", systemImage: "icloud.and.arrow.up")
+                    }
+                }
+            } header: {
+                Text("iCloud 云盘备份与同步")
+            } footer: {
+                Text("在系统「文件」里选择「iCloud 云盘」下的任意文件夹（如新建「轻记账」文件夹）绑定一次即可。无需付费开发者权限，巨魔与 SideStore 均可一键静默备份，多台设备绑定同一文件夹即可跨机同步。")
+            }
+
+            // Manual Export & Import
+            Section {
+                Button {
+                    let dateTag = Formatters.filenameDateFormatter.string(from: Date())
+                    exportDocument = TextExportDocument(text: store.generateCSV())
+                    exportContentType = .commaSeparatedText
+                    exportFilename = "轻记账_\(dateTag).csv"
+                    isExportingJSONBackup = false
+                    showExporter = true
+                } label: {
+                    Label("导出 CSV 表格（Excel / Numbers）", systemImage: "tablecells")
+                }
+
+                Button {
+                    triggerJSONBackupExport()
+                } label: {
+                    Label("手动导出 JSON 完整备份", systemImage: "arrow.up.doc")
+                }
+
+                Button {
+                    importerMode = .jsonFile
+                    showImporter = true
+                } label: {
+                    Label("从本地 JSON 文件恢复", systemImage: "arrow.down.doc")
+                }
+
+                Picker(selection: $backupReminderDays) {
+                    ForEach(BackupReminderInterval.allCases) { interval in
+                        Text(interval.title).tag(interval.rawValue)
+                    }
+                } label: {
+                    Label("定期备份提醒", systemImage: "bell.badge")
+                }
+            } header: {
+                Text("手动导出与提醒")
+            } footer: {
+                Text("上次备份：\(lastBackupSubtitle)。")
+            }
+
+            // Data Stats & Danger Zone
+            Section("数据统计与清理") {
+                HStack {
+                    Text("累计账单记录")
+                    Spacer()
+                    Text("\(store.transactions.count) 笔")
+                        .foregroundStyle(Color.secondary)
+                        .monospacedDigit()
+                }
+
+                HStack {
+                    Text("资金账户数量")
+                    Spacer()
+                    Text("\(store.accounts.count) 个")
+                        .foregroundStyle(Color.secondary)
+                        .monospacedDigit()
+                }
+
+                Button(role: .destructive) {
+                    showClearConfirm = true
+                } label: {
+                    Label("清空所有账单记录", systemImage: "trash")
+                }
+                .disabled(store.transactions.isEmpty)
+            }
+        }
+        .navigationTitle("数据与备份")
+        .navigationBarTitleDisplayMode(.inline)
+        .fileExporter(
+            isPresented: $showExporter,
+            document: exportDocument,
+            contentType: exportContentType,
+            defaultFilename: exportFilename
+        ) { result in
+            switch result {
+            case .success:
+                if isExportingJSONBackup {
+                    store.markBackupCompleted()
+                }
+                showInfoAlert(title: "导出成功", message: "文件已保存到指定位置。")
+            case .failure(let error):
+                showInfoAlert(title: "导出失败", message: error.localizedDescription)
+            }
+        }
+        .fileImporter(
+            isPresented: $showImporter,
+            allowedContentTypes: importerMode == .syncFolder ? [.folder] : [.json],
+            allowsMultipleSelection: false
+        ) { result in
+            switch result {
+            case .success(let urls):
+                guard let url = urls.first else { return }
+                if importerMode == .syncFolder {
+                    do {
+                        let name = try store.bindSyncFolder(url: url)
+                        showInfoAlert(title: "绑定成功", message: "已绑定文件夹「\(name)」，现在可以一键静默备份到 iCloud 云盘了。")
+                    } catch {
+                        showInfoAlert(title: "绑定失败", message: error.localizedDescription)
+                    }
+                } else {
                     let accessed = url.startAccessingSecurityScopedResource()
                     defer {
                         if accessed { url.stopAccessingSecurityScopedResource() }
                     }
                     do {
                         pendingImportData = try Data(contentsOf: url)
+                        pendingImportFromCloud = false
                         showImportModeDialog = true
                     } catch {
                         showInfoAlert(title: "读取失败", message: "无法读取所选备份文件：\(error.localizedDescription)")
                     }
-                case .failure(let error):
-                    showInfoAlert(title: "选择失败", message: error.localizedDescription)
                 }
+            case .failure(let error):
+                showInfoAlert(title: "选择失败", message: error.localizedDescription)
             }
-            .confirmationDialog("选择恢复方式", isPresented: $showImportModeDialog, titleVisibility: .visible) {
-                Button("合并导入（保留现有记录）") {
-                    performImport(replace: false)
-                }
-                Button("覆盖恢复（替换全部数据）", role: .destructive) {
-                    performImport(replace: true)
-                }
-                Button("取消", role: .cancel) {
-                    pendingImportData = nil
-                }
-            } message: {
-                Text("合并导入只会添加当前不存在的记录；覆盖恢复将清空现有数据并使用备份文件完全替换。")
+        }
+        .confirmationDialog("选择恢复方式", isPresented: $showImportModeDialog, titleVisibility: .visible) {
+            Button("合并导入（保留现有记录）") {
+                performImport(replace: false)
             }
-            .alert("清空所有账单？", isPresented: $showClearConfirm) {
-                Button("取消", role: .cancel) {}
-                Button("确认清空", role: .destructive) {
-                    store.clearAllTransactions()
-                }
-            } message: {
-                Text("此操作会删除全部 \(store.transactions.count) 笔记录且无法恢复，建议先导出 JSON 备份。")
+            Button("覆盖恢复（替换全部数据）", role: .destructive) {
+                performImport(replace: true)
             }
-            .alert(alertTitle, isPresented: $showAlert) {
-                Button("好", role: .cancel) {}
-            } message: {
-                Text(alertMessage)
+            Button("取消", role: .cancel) {
+                pendingImportData = nil
+                pendingImportFromCloud = false
             }
+        } message: {
+            Text("合并导入只会添加当前不存在的记录；覆盖恢复将清空现有数据并使用备份文件完全替换。")
+        }
+        .alert("清空所有账单？", isPresented: $showClearConfirm) {
+            Button("取消", role: .cancel) {}
+            Button("确认清空", role: .destructive) {
+                store.clearAllTransactions()
+            }
+        } message: {
+            Text("此操作会删除全部 \(store.transactions.count) 笔记录且无法恢复，建议先备份。")
+        }
+        .alert(alertTitle, isPresented: $showAlert) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(alertMessage)
         }
     }
 
@@ -321,7 +458,30 @@ struct SettingsTabView: View {
         showExporter = true
     }
 
+    private func performCloudBackup() {
+        do {
+            _ = try store.backupToSyncFolder(updateReminderDate: true)
+            showInfoAlert(title: "云盘备份成功", message: "已将完整账单与资产数据保存至「\(store.syncFolderName ?? "iCloud 云盘")/轻记账_云端备份.json」。")
+        } catch {
+            showInfoAlert(title: "云盘备份失败", message: error.localizedDescription)
+        }
+    }
+
     private func performImport(replace: Bool) {
+        if pendingImportFromCloud {
+            pendingImportFromCloud = false
+            do {
+                let count = try store.restoreFromSyncFolder(replaceExisting: replace)
+                showInfoAlert(
+                    title: "云盘同步成功",
+                    message: replace ? "已从云盘恢复 \(count) 笔账单记录。" : "已从云盘合并导入 \(count) 笔新记录。"
+                )
+            } catch {
+                showInfoAlert(title: "云盘读取失败", message: error.localizedDescription)
+            }
+            return
+        }
+
         guard let data = pendingImportData else { return }
         pendingImportData = nil
         do {
@@ -364,6 +524,7 @@ struct RecurringRulesView: View {
                 Section {
                     ForEach(store.recurringRules) { rule in
                         let cat = store.category(for: rule.categoryId, type: rule.type)
+                        let accName = store.account(for: rule.accountId)?.name
                         HStack(spacing: 12) {
                             ZStack {
                                 Circle()
@@ -377,7 +538,7 @@ struct RecurringRulesView: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(rule.title.isEmpty ? cat.name : rule.title)
                                     .font(.body.weight(.medium))
-                                Text("\(rule.scheduleDescription) · \(cat.name)")
+                                Text("\(rule.scheduleDescription) · \(cat.name)\(accName != nil ? " · \(accName!)" : "")")
                                     .font(.caption)
                                     .foregroundStyle(Color.secondary)
                             }
@@ -455,11 +616,12 @@ struct AddRecurringRuleSheet: View {
     @State private var title: String = ""
     @State private var amountText: String = ""
     @State private var categoryId: String = "exp_home"
+    @State private var accountId: String = ""
     @State private var frequency: RecurringFrequency = .monthly
     @State private var dayOfPeriod: Int = 1
 
     private var availableCategories: [Category] {
-        store.categories(for: type)
+        store.visibleCategories(for: type)
     }
 
     private var parsedAmount: Double {
@@ -477,7 +639,7 @@ struct AddRecurringRuleSheet: View {
                     }
                     .pickerStyle(.segmented)
 
-                    TextField("名称（如：房租、话费、iCloud、工资）", text: $title)
+                    TextField("名称（如：房租、话费、生活费、工资）", text: $title)
 
                     HStack {
                         Text("¥")
@@ -489,6 +651,15 @@ struct AddRecurringRuleSheet: View {
                     Picker("分类", selection: $categoryId) {
                         ForEach(availableCategories) { cat in
                             Text(cat.name).tag(cat.id)
+                        }
+                    }
+
+                    if !store.accounts.isEmpty {
+                        Picker("扣款/入账账户", selection: $accountId) {
+                            Text("不计入账户").tag("")
+                            ForEach(store.accounts) { acc in
+                                Text(acc.name).tag(acc.id)
+                            }
                         }
                     }
                 }
@@ -529,6 +700,7 @@ struct AddRecurringRuleSheet: View {
                             amount: (parsedAmount * 100).rounded() / 100,
                             type: type,
                             categoryId: categoryId,
+                            accountId: accountId.isEmpty ? nil : accountId,
                             frequency: frequency,
                             dayOfPeriod: dayOfPeriod
                         )
@@ -549,7 +721,7 @@ struct AddRecurringRuleSheet: View {
     }
 }
 
-// MARK: - Shortcuts Guide
+// MARK: - Shortcuts Guide (Updated for 3-Step Text OCR Chain!)
 
 struct ShortcutsGuideView: View {
     @AppStorage("themeColor") private var themeColorRaw: String = ThemeColorOption.blue.rawValue
@@ -564,21 +736,22 @@ struct ShortcutsGuideView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("已内置 2 个系统快捷指令")
                         .font(.headline)
-                    Text("无需额外插件、不额外占用 SideStore App ID，纯离线运行。支持「截图识别记账（弹窗校对）」和「快捷记一笔（后台直记）」。")
+                    Text("无需额外插件、不占多余侧载 App ID，纯离线运行。推荐使用苹果自带文字识别 + 轻记账「文字识别记账」实现支付成功页一键校对记账。")
                         .font(.subheadline)
                         .foregroundStyle(Color.secondary)
                 }
                 .padding(.vertical, 4)
             }
 
-            Section("推荐玩法：支付成功页面一键截图记账") {
-                stepRow(number: "1", title: "打开苹果「快捷指令」App 新建指令", detail: "点右上角「+」，先搜索添加系统自带的「截屏」。")
-                stepRow(number: "2", title: "添加「轻记账 → 截图识别记账」", detail: "将它的「支付截图」参数连到上一步的「截屏」（通常会自动连好）。")
-                stepRow(number: "3", title: "绑定操作按钮或轻点手机背面", detail: "以后微信/支付宝付完款，按一下即可自动截屏 → 本地 OCR 提取金额与商户 → 弹出轻记账确认页，核对修改后点「保存」！")
+            Section("推荐配置：支付成功页 3 步自动识字记账") {
+                stepRow(number: "1", title: "添加系统操作「截屏」", detail: "打开苹果「快捷指令」App 点「+」，搜索添加「截屏」（繁体系统为「拍摄屏幕快照」）。")
+                stepRow(number: "2", title: "添加系统操作「从图像提取文本」", detail: "它会自动连上第一步的「截屏」，由 iOS 系统原生高速提取画面文字。")
+                stepRow(number: "3", title: "添加「轻记账 → 文字识别记账」", detail: "它会自动承接第二步提取到的文字，自动筛查实付金额、商户备注、分类与微信/支付宝账户，并弹出轻记账校对页供你核对修改后点「保存」！")
+                stepRow(number: "4", title: "绑定操作按钮或轻点手机背面", detail: "在 iPhone「设置 → 操作按钮」或「辅助功能 → 触控 → 轻点背面」绑定这条快捷指令即可。")
             }
 
             Section("备选玩法：后台直接记一笔") {
-                stepRow(number: "1", title: "添加「轻记账 → 快捷记一笔」", detail: "把金额设为「每次运行时询问」，可不切出当前页面直接在顶部弹窗入账。")
+                stepRow(number: "1", title: "添加「轻记账 → 快捷记一笔」", detail: "把金额设为「每次运行时询问」，可不切出当前页面直接在顶部弹窗后台入账。")
             }
         }
         .navigationTitle("快捷指令自动化")
@@ -677,4 +850,3 @@ struct BudgetEditorSheet: View {
         }
     }
 }
-

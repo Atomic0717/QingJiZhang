@@ -5,6 +5,20 @@ struct CategoriesTabView: View {
     @EnvironmentObject private var store: LedgerStore
     @AppStorage("themeColor") private var themeColorRaw: String = ThemeColorOption.blue.rawValue
 
+    @Binding var showAddCategorySheet: Bool
+    @Binding var isReordering: Bool
+    @Binding var canReorder: Bool
+
+    init(
+        showAddCategorySheet: Binding<Bool> = .constant(false),
+        isReordering: Binding<Bool> = .constant(false),
+        canReorder: Binding<Bool> = .constant(false)
+    ) {
+        self._showAddCategorySheet = showAddCategorySheet
+        self._isReordering = isReordering
+        self._canReorder = canReorder
+    }
+
     enum TimeScope: String, CaseIterable, Identifiable {
         case currentMonth = "本月"
         case allTime = "全部"
@@ -29,10 +43,8 @@ struct CategoriesTabView: View {
     @State private var selectedType: TransactionType = .expense
     @State private var timeScope: TimeScope = .currentMonth
     @State private var sortMode: SortMode = .byAmount
-    @State private var isReordering: Bool = false
     @State private var showHiddenSection: Bool = false
 
-    @State private var showAddCategorySheet: Bool = false
     @State private var editingCategory: Category?
     @State private var inspectingCategory: Category?
     @State private var quickAddCategory: Category?
@@ -100,209 +112,186 @@ struct CategoriesTabView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
-                // Header Filter & Sort Controls
-                Section {
-                    controlsCard
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
+        List {
+            // Header Filter & Sort Controls
+            Section {
+                controlsCard
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+            }
+
+            // Visible Categories List
+            Section {
+                ForEach(summaries) { item in
+                    categoryRow(item)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            if !isReordering {
+                                inspectingCategory = item.category
+                            }
+                        }
+                        .contextMenu {
+                            Button {
+                                quickAddCategory = item.category
+                            } label: {
+                                Label("记一笔\(item.category.name)", systemImage: "plus.circle")
+                            }
+                            Button {
+                                editingCategory = item.category
+                            } label: {
+                                Label("编辑分类", systemImage: "pencil")
+                            }
+                            if visibleCategories.count > 1 {
+                                Button {
+                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                        store.toggleCategoryHidden(id: item.category.id)
+                                    }
+                                } label: {
+                                    Label("隐藏分类", systemImage: "eye.slash")
+                                }
+                            }
+                            if item.category.isCustom {
+                                Button(role: .destructive) {
+                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                        store.deleteCategory(id: item.category.id)
+                                    }
+                                } label: {
+                                    Label("删除分类", systemImage: "trash")
+                                }
+                            }
+                        }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            if item.category.isCustom {
+                                Button(role: .destructive) {
+                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                        store.deleteCategory(id: item.category.id)
+                                    }
+                                } label: {
+                                    Label("删除", systemImage: "trash")
+                                }
+                            } else if visibleCategories.count > 1 {
+                                Button {
+                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                        store.toggleCategoryHidden(id: item.category.id)
+                                    }
+                                } label: {
+                                    Label("隐藏", systemImage: "eye.slash")
+                                }
+                                .tint(Color.gray)
+                            }
+
+                            Button {
+                                editingCategory = item.category
+                            } label: {
+                                Label("编辑", systemImage: "pencil")
+                            }
+                            .tint(themeAccent)
+                        }
                 }
-
-                // Visible Categories List
-                Section {
-                    ForEach(summaries) { item in
-                        categoryRow(item)
-                            .contentShape(Rectangle())
-                            .onTapGesture {
-                                if !isReordering {
-                                    inspectingCategory = item.category
-                                }
-                            }
-                            .contextMenu {
-                                Button {
-                                    quickAddCategory = item.category
-                                } label: {
-                                    Label("记一笔\(item.category.name)", systemImage: "plus.circle")
-                                }
-                                Button {
-                                    editingCategory = item.category
-                                } label: {
-                                    Label("编辑分类", systemImage: "pencil")
-                                }
-                                if visibleCategories.count > 1 {
-                                    Button {
-                                        withAnimation(.easeInOut(duration: 0.2)) {
-                                            store.toggleCategoryHidden(id: item.category.id)
-                                        }
-                                    } label: {
-                                        Label("隐藏分类", systemImage: "eye.slash")
-                                    }
-                                }
-                                if item.category.isCustom {
-                                    Button(role: .destructive) {
-                                        withAnimation(.easeInOut(duration: 0.2)) {
-                                            store.deleteCategory(id: item.category.id)
-                                        }
-                                    } label: {
-                                        Label("删除分类", systemImage: "trash")
-                                    }
-                                }
-                            }
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                if item.category.isCustom {
-                                    Button(role: .destructive) {
-                                        withAnimation(.easeInOut(duration: 0.2)) {
-                                            store.deleteCategory(id: item.category.id)
-                                        }
-                                    } label: {
-                                        Label("删除", systemImage: "trash")
-                                    }
-                                } else if visibleCategories.count > 1 {
-                                    Button {
-                                        withAnimation(.easeInOut(duration: 0.2)) {
-                                            store.toggleCategoryHidden(id: item.category.id)
-                                        }
-                                    } label: {
-                                        Label("隐藏", systemImage: "eye.slash")
-                                    }
-                                    .tint(Color.gray)
-                                }
-
-                                Button {
-                                    editingCategory = item.category
-                                } label: {
-                                    Label("编辑", systemImage: "pencil")
-                                }
-                                .tint(themeAccent)
-                            }
+                .onMove(perform: sortMode == .customOrder ? handleMove : nil)
+            } header: {
+                HStack {
+                    Text(sortMode == .byAmount ? "\(timeScope.rawValue)\(selectedType.title)排行" : "全部\(selectedType.title)分类（同步记账页顺序）")
+                        .font(.caption.weight(.medium))
+                    Spacer()
+                    if totalAmount > 0 {
+                        Text("共 \(Formatters.currency(totalAmount))")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(Color.secondary)
                     }
-                    .onMove(perform: sortMode == .customOrder ? handleMove : nil)
-                } header: {
-                    HStack {
-                        Text(sortMode == .byAmount ? "\(timeScope.rawValue)\(selectedType.title)排行" : "全部\(selectedType.title)分类（同步记账页顺序）")
-                            .font(.caption.weight(.medium))
-                        Spacer()
-                        if totalAmount > 0 {
-                            Text("共 \(Formatters.currency(totalAmount))")
-                                .font(.caption.monospacedDigit())
+                }
+                .textCase(nil)
+            } footer: {
+                if sortMode == .customOrder {
+                    Text("点击左上角「调序」可拖拽调整分类顺序，记账页分类网格将同步更新；长按或左滑任意分类可编辑或隐藏。")
+                } else {
+                    Text("点击分类可查看明细或快速记一笔；长按或左滑可编辑名称、图标、颜色或隐藏不常用分类。")
+                }
+            }
+
+            if !hiddenCategories.isEmpty {
+                Section {
+                    DisclosureGroup(isExpanded: $showHiddenSection) {
+                        ForEach(hiddenCategories) { cat in
+                            HStack(spacing: 12) {
+                                ZStack {
+                                    Circle()
+                                        .fill(cat.color.opacity(0.12))
+                                        .frame(width: 34, height: 34)
+                                    Image(systemName: cat.icon)
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(cat.color.opacity(0.75))
+                                }
+
+                                Text(cat.name)
+                                    .font(.subheadline)
+                                    .foregroundStyle(Color.secondary)
+
+                                Spacer()
+
+                                Button("恢复") {
+                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                        store.toggleCategoryHidden(id: cat.id)
+                                    }
+                                }
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(themeAccent)
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "eye.slash")
+                                .font(.caption)
+                                .foregroundStyle(Color.secondary)
+                            Text("已隐藏分类（\(hiddenCategories.count)）")
+                                .font(.subheadline)
                                 .foregroundStyle(Color.secondary)
                         }
                     }
-                    .textCase(nil)
-                } footer: {
-                    if sortMode == .customOrder {
-                        Text("点击右上角「调序」可拖拽调整分类顺序，记账页分类网格将同步更新；长按或左滑任意分类可编辑或隐藏。")
-                    } else {
-                        Text("点击分类可查看明细或快速记一笔；长按或左滑可编辑名称、图标、颜色或隐藏不常用分类。")
-                    }
-                }
-
-                // Hidden Categories Collapsible Section (only when any category is hidden)
-                if !hiddenCategories.isEmpty {
-                    Section {
-                        DisclosureGroup(isExpanded: $showHiddenSection) {
-                            ForEach(hiddenCategories) { cat in
-                                HStack(spacing: 12) {
-                                    ZStack {
-                                        Circle()
-                                            .fill(cat.color.opacity(0.12))
-                                            .frame(width: 34, height: 34)
-                                        Image(systemName: cat.icon)
-                                            .font(.system(size: 14, weight: .semibold))
-                                            .foregroundStyle(cat.color.opacity(0.75))
-                                    }
-
-                                    Text(cat.name)
-                                        .font(.subheadline)
-                                        .foregroundStyle(Color.secondary)
-
-                                    Spacer()
-
-                                    Button("恢复") {
-                                        withAnimation(.easeInOut(duration: 0.2)) {
-                                            store.toggleCategoryHidden(id: cat.id)
-                                        }
-                                    }
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(themeAccent)
-                                }
-                            }
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "eye.slash")
-                                    .font(.caption)
-                                    .foregroundStyle(Color.secondary)
-                                Text("已隐藏分类（\(hiddenCategories.count)）")
-                                    .font(.subheadline)
-                                    .foregroundStyle(Color.secondary)
-                            }
-                        }
-                    }
                 }
             }
-            .listStyle(.insetGrouped)
-            .environment(\.editMode, .constant(isReordering ? .active : .inactive))
-            .navigationTitle("分类")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    if sortMode == .customOrder {
-                        Button(isReordering ? "完成" : "调序") {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                isReordering.toggle()
-                            }
-                        }
-                        .font(.subheadline.weight(isReordering ? .semibold : .regular))
-                    }
-                }
-
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button {
-                        showAddCategorySheet = true
-                    } label: {
-                        Image(systemName: "plus")
-                            .font(.body.weight(.semibold))
-                    }
-                    .accessibilityLabel("新增分类")
-                }
+        }
+        .listStyle(.insetGrouped)
+        .environment(\.editMode, .constant(isReordering ? .active : .inactive))
+        .onAppear {
+            canReorder = (sortMode == .customOrder)
+        }
+        .onChange(of: sortMode) { newMode in
+            canReorder = (newMode == .customOrder)
+            if newMode != .customOrder && isReordering {
+                isReordering = false
             }
-            .onChange(of: sortMode) { newMode in
-                if newMode != .customOrder && isReordering {
-                    isReordering = false
-                }
-            }
-            .sheet(isPresented: $showAddCategorySheet) {
-                CategoryEditorSheet(initialType: selectedType, editingCategory: nil)
-                    .environmentObject(store)
-            }
-            .sheet(item: $editingCategory) { cat in
-                CategoryEditorSheet(initialType: cat.type, editingCategory: cat)
-                    .environmentObject(store)
-            }
-            .sheet(item: $inspectingCategory) { cat in
-                CategoryTransactionsSheet(
-                    category: cat,
-                    timeScope: timeScope,
-                    onEditCategory: {
-                        inspectingCategory = nil
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                            editingCategory = cat
-                        }
-                    },
-                    onQuickAdd: {
-                        inspectingCategory = nil
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                            quickAddCategory = cat
-                        }
-                    }
-                )
+        }
+        .sheet(isPresented: $showAddCategorySheet) {
+            CategoryEditorSheet(initialType: selectedType, editingCategory: nil)
                 .environmentObject(store)
-            }
-            .sheet(item: $quickAddCategory) { cat in
-                AddTransactionSheet(initialType: cat.type, initialCategoryId: cat.id)
-                    .environmentObject(store)
-            }
+        }
+        .sheet(item: $editingCategory) { cat in
+            CategoryEditorSheet(initialType: cat.type, editingCategory: cat)
+                .environmentObject(store)
+        }
+        .sheet(item: $inspectingCategory) { cat in
+            CategoryTransactionsSheet(
+                category: cat,
+                timeScope: timeScope,
+                onEditCategory: {
+                    inspectingCategory = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        editingCategory = cat
+                    }
+                },
+                onQuickAdd: {
+                    inspectingCategory = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        quickAddCategory = cat
+                    }
+                }
+            )
+            .environmentObject(store)
+        }
+        .sheet(item: $quickAddCategory) { cat in
+            AddTransactionSheet(initialType: cat.type, initialCategoryId: cat.id)
+                .environmentObject(store)
         }
     }
 

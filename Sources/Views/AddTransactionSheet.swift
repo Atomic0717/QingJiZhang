@@ -12,9 +12,11 @@ struct AddTransactionSheet: View {
     let initialDraft: TransactionDraft?
     let initialType: TransactionType?
     let initialCategoryId: String?
+    let initialAccountId: String?
 
     @State private var type: TransactionType = .expense
     @State private var selectedCategoryId: String = "exp_food"
+    @State private var selectedAccountId: String? = nil
     @State private var expression: String = "0"
     @State private var note: String = ""
     @State private var date: Date = Date()
@@ -32,13 +34,15 @@ struct AddTransactionSheet: View {
         initialDate: Date? = nil,
         draft: TransactionDraft? = nil,
         initialType: TransactionType? = nil,
-        initialCategoryId: String? = nil
+        initialCategoryId: String? = nil,
+        initialAccountId: String? = nil
     ) {
         self.editingTransaction = editingTransaction
         self.initialDate = initialDate
         self.initialDraft = draft
         self.initialType = initialType
         self.initialCategoryId = initialCategoryId
+        self.initialAccountId = initialAccountId
     }
 
     private var themeAccent: Color {
@@ -182,6 +186,7 @@ struct AddTransactionSheet: View {
                 if let tx = editingTransaction {
                     type = tx.type
                     selectedCategoryId = tx.categoryId
+                    selectedAccountId = tx.accountId
                     expression = Formatters.plainAmount(tx.amount)
                     note = tx.note
                     date = tx.date
@@ -195,6 +200,9 @@ struct AddTransactionSheet: View {
                     } else {
                         selectedCategoryId = store.visibleCategories(for: targetType).first?.id ?? (targetType == .expense ? "exp_food" : "inc_salary")
                     }
+                    if let presetAcc = initialAccountId {
+                        selectedAccountId = presetAcc
+                    }
                     if let preset = initialDate {
                         date = preset
                     }
@@ -205,7 +213,11 @@ struct AddTransactionSheet: View {
                 isScanningImage = true
                 Task {
                     if let data = try? await newItem.loadTransferable(type: Data.self) {
-                        let draft = await PaymentScreenshotParser.parse(imageData: data, categories: store.categories)
+                        let draft = await PaymentScreenshotParser.parse(
+                            imageData: data,
+                            categories: store.categories,
+                            accounts: store.accounts
+                        )
                         await MainActor.run {
                             applyDraft(draft)
                             isScanningImage = false
@@ -233,6 +245,7 @@ struct AddTransactionSheet: View {
     private func applyDraft(_ draft: TransactionDraft) {
         type = draft.type
         selectedCategoryId = draft.categoryId
+        selectedAccountId = draft.accountId
         if let amt = draft.amount, amt > 0 {
             expression = Formatters.plainAmount(amt)
         }
@@ -395,23 +408,58 @@ struct AddTransactionSheet: View {
     }
 
     private var metadataBar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Button {
                 isNoteFocused = false
                 showDatePicker = true
             } label: {
-                HStack(spacing: 5) {
+                HStack(spacing: 4) {
                     Image(systemName: "calendar")
                         .font(.caption.weight(.medium))
                     Text(dateLabel)
-                        .font(.subheadline.weight(.medium))
+                        .font(.caption.weight(.medium))
                 }
-                .padding(.horizontal, 11)
+                .padding(.horizontal, 10)
                 .padding(.vertical, 7)
                 .background(Color(.tertiarySystemFill), in: Capsule())
                 .foregroundStyle(Color.primary)
             }
             .buttonStyle(.plain)
+
+            if !store.accounts.isEmpty {
+                let currentAcc = store.account(for: selectedAccountId)
+                Menu {
+                    Button {
+                        selectedAccountId = nil
+                    } label: {
+                        Label("不计入账户", systemImage: selectedAccountId == nil ? "checkmark" : "minus.circle")
+                    }
+                    Divider()
+                    ForEach(store.accounts) { acc in
+                        Button {
+                            selectedAccountId = acc.id
+                        } label: {
+                            Label(acc.name, systemImage: selectedAccountId == acc.id ? "checkmark" : acc.icon)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: currentAcc?.icon ?? "creditcard")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(currentAcc?.color ?? Color.secondary)
+                        Text(currentAcc?.name ?? "账户")
+                            .font(.caption.weight(.medium))
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(
+                        currentAcc != nil ? (currentAcc!.color.opacity(0.14)) : Color(.tertiarySystemFill),
+                        in: Capsule()
+                    )
+                    .foregroundStyle(currentAcc != nil ? currentAcc!.color : Color.secondary)
+                }
+            }
 
             HStack(spacing: 6) {
                 Image(systemName: "pencil")
@@ -432,7 +480,7 @@ struct AddTransactionSheet: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 10)
             .padding(.vertical, 7)
             .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
@@ -695,6 +743,7 @@ struct AddTransactionSheet: View {
             existing.amount = rounded
             existing.type = type
             existing.categoryId = selectedCategoryId
+            existing.accountId = selectedAccountId
             existing.note = trimmedNote
             existing.date = date
             store.updateTransaction(existing)
@@ -703,6 +752,7 @@ struct AddTransactionSheet: View {
                 amount: rounded,
                 type: type,
                 categoryId: selectedCategoryId,
+                accountId: selectedAccountId,
                 note: trimmedNote,
                 date: date
             )

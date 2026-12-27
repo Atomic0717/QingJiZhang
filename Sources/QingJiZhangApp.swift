@@ -26,9 +26,9 @@ struct QingJiZhangApp: App {
                         Label("明细", systemImage: "list.bullet.rectangle.portrait")
                     }
 
-                CategoriesTabView()
+                AssetsTabView()
                     .tabItem {
-                        Label("分类", systemImage: "square.grid.2x2")
+                        Label("资产", systemImage: "creditcard")
                     }
 
                 StatisticsTabView()

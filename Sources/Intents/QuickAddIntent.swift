@@ -31,7 +31,7 @@ struct QuickAddTransactionIntent: AppIntent {
     @Parameter(title: "类型", default: .expense)
     var type: IntentTransactionType
 
-    @Parameter(title: "分类名称", description: "例如：餐饮、交通、购物、工资", default: "餐饮")
+    @Parameter(title: "分类名称", description: "例如：餐饮、交通、购物、工资、生活费", default: "餐饮")
     var categoryName: String
 
     @Parameter(title: "备注", description: "选填备注信息")
@@ -61,22 +61,29 @@ struct QuickAddTransactionIntent: AppIntent {
     }
 }
 
-struct RecognizeScreenshotIntent: AppIntent {
-    static var title: LocalizedStringResource = "截图识别记账"
-    static var description = IntentDescription("离线识别支付成功页面截图中的金额、商户和分类，并打开轻记账确认页供核对修改后保存。")
+struct RecognizeTextIntent: AppIntent {
+    static var title: LocalizedStringResource = "文字识别记账"
+    static var description = IntentDescription("接收快捷指令「从图像提取文本」得到的文字，自动提取实付金额、商户、分类与付款账户，并打开轻记账校对页供核对修改后保存。")
     static var openAppWhenRun: Bool = true
 
-    @Parameter(title: "支付截图", description: "传入「截屏」得到的支付成功页面图片")
-    var screenshot: IntentFile
+    @Parameter(
+        title: "识别文字",
+        description: "自动接收上一步「从图像提取文本」得到的文字",
+        inputConnectionBehavior: .connectToPreviousIntentResult
+    )
+    var recognizedText: String
 
     static var parameterSummary: some ParameterSummary {
-        Summary("从\(\.$screenshot)识别金额并校对记账")
+        Summary("从\(\.$recognizedText)提取账单并校对")
     }
 
     func perform() async throws -> some IntentResult {
-        let imageData = screenshot.data
-        let categories = LedgerPersistence.loadPayload().categories
-        let draft = await PaymentScreenshotParser.parse(imageData: imageData, categories: categories)
+        let payload = LedgerPersistence.loadPayload()
+        let draft = PaymentScreenshotParser.parse(
+            text: recognizedText,
+            categories: payload.categories,
+            accounts: payload.accounts
+        )
 
         await MainActor.run {
             PendingDraftCoordinator.shared.pendingDraft = draft

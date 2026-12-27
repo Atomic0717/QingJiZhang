@@ -5,6 +5,12 @@ struct StatisticsTabView: View {
     @EnvironmentObject private var store: LedgerStore
     @AppStorage("themeColor") private var themeColorRaw: String = ThemeColorOption.blue.rawValue
 
+    enum StatsPageMode: String, CaseIterable, Identifiable {
+        case charts = "图表"
+        case categories = "分类"
+        var id: String { rawValue }
+    }
+
     enum PeriodScope: String, CaseIterable, Identifiable {
         case month = "按月"
         case year = "按年"
@@ -26,11 +32,15 @@ struct StatisticsTabView: View {
         var id: Int { index }
     }
 
+    @State private var pageMode: StatsPageMode = .charts
     @State private var scope: PeriodScope = .month
     @State private var selectedType: TransactionType = .expense
     @State private var selectedDate: Date = Date()
     @State private var drilldownCategory: Category?
     @State private var editingTransaction: Transaction?
+    @State private var showAddCategorySheet: Bool = false
+    @State private var isReorderingCategories: Bool = false
+    @State private var canReorderCategories: Bool = false
 
     private var themeAccent: Color {
         (ThemeColorOption(rawValue: themeColorRaw) ?? .blue).color
@@ -145,31 +155,59 @@ struct StatisticsTabView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    controlsCard
-                    overviewCard
-
-                    if scopedTransactions.isEmpty {
-                        EmptyStateView(
-                            title: "暂无统计数据",
-                            systemImage: "chart.pie",
-                            description: "该时间段内还没有\(selectedType.title)记录"
-                        )
-                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    } else {
-                        donutChartCard
-                        trendChartCard
-                        rankingCard
-                        topTransactionsCard
-                    }
+            Group {
+                if pageMode == .charts {
+                    chartsScrollView
+                } else {
+                    CategoriesTabView(
+                        showAddCategorySheet: $showAddCategorySheet,
+                        isReordering: $isReorderingCategories,
+                        canReorder: $canReorderCategories
+                    )
+                    .environmentObject(store)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
             }
-            .background(Color(.systemGroupedBackground))
             .navigationTitle("统计")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    if pageMode == .categories && canReorderCategories {
+                        Button(isReorderingCategories ? "完成" : "调序") {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                isReorderingCategories.toggle()
+                            }
+                        }
+                        .font(.subheadline.weight(isReorderingCategories ? .semibold : .regular))
+                    }
+                }
+
+                ToolbarItem(placement: .principal) {
+                    Picker("视图", selection: $pageMode) {
+                        ForEach(StatsPageMode.allCases) { mode in
+                            Text(mode.rawValue).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 150)
+                }
+
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    if pageMode == .categories {
+                        Button {
+                            showAddCategorySheet = true
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.body.weight(.semibold))
+                        }
+                        .accessibilityLabel("新增分类")
+                    }
+                }
+            }
+            .onChange(of: pageMode) { newMode in
+                if newMode != .categories && isReorderingCategories {
+                    isReorderingCategories = false
+                }
+            }
             .sheet(item: $drilldownCategory) { cat in
                 CategoryDetailSheet(
                     category: cat,
@@ -183,6 +221,32 @@ struct StatisticsTabView: View {
                     .environmentObject(store)
             }
         }
+    }
+
+    private var chartsScrollView: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                controlsCard
+                overviewCard
+
+                if scopedTransactions.isEmpty {
+                    EmptyStateView(
+                        title: "暂无统计数据",
+                        systemImage: "chart.pie",
+                        description: "该时间段内还没有\(selectedType.title)记录"
+                    )
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                } else {
+                    donutChartCard
+                    trendChartCard
+                    rankingCard
+                    topTransactionsCard
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+        }
+        .background(Color(.systemGroupedBackground))
     }
 
     // MARK: - Cards

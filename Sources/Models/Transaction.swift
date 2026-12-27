@@ -23,6 +23,118 @@ enum TransactionType: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum AccountKind: String, Codable, CaseIterable, Identifiable {
+    case ewallet
+    case bank
+    case investment
+    case credit
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .ewallet: return "电子钱包"
+        case .bank: return "银行储蓄"
+        case .investment: return "理财投资"
+        case .credit: return "信用/负债"
+        }
+    }
+
+    var defaultIcon: String {
+        switch self {
+        case .ewallet: return "yensign.circle.fill"
+        case .bank: return "creditcard.fill"
+        case .investment: return "chart.line.uptrend.xyaxis"
+        case .credit: return "banknote.fill"
+        }
+    }
+}
+
+struct AssetAccount: Identifiable, Codable, Hashable {
+    let id: String
+    var name: String
+    var kind: AccountKind
+    var icon: String
+    var colorHex: String
+    var balance: Double
+    var includeInTotal: Bool
+
+    init(
+        id: String = UUID().uuidString,
+        name: String,
+        kind: AccountKind = .bank,
+        icon: String = "creditcard.fill",
+        colorHex: String = "2563EB",
+        balance: Double = 0,
+        includeInTotal: Bool = true
+    ) {
+        self.id = id
+        self.name = name
+        self.kind = kind
+        self.icon = icon
+        self.colorHex = colorHex
+        self.balance = (balance * 100).rounded() / 100
+        self.includeInTotal = includeInTotal
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, kind, icon, colorHex, balance, includeInTotal
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(String.self, forKey: .id)
+        self.name = try container.decode(String.self, forKey: .name)
+        self.kind = try container.decodeIfPresent(AccountKind.self, forKey: .kind) ?? .bank
+        self.icon = try container.decodeIfPresent(String.self, forKey: .icon) ?? "creditcard.fill"
+        self.colorHex = try container.decodeIfPresent(String.self, forKey: .colorHex) ?? "2563EB"
+        self.balance = try container.decodeIfPresent(Double.self, forKey: .balance) ?? 0
+        self.includeInTotal = try container.decodeIfPresent(Bool.self, forKey: .includeInTotal) ?? true
+    }
+
+    var color: Color {
+        Color(hex: colorHex)
+    }
+
+    static let defaultAccounts: [AssetAccount] = [
+        AssetAccount(id: "acc_wechat", name: "微信", kind: .ewallet, icon: "message.fill", colorHex: "10B981", balance: 0),
+        AssetAccount(id: "acc_alipay", name: "支付宝", kind: .ewallet, icon: "yensign.circle.fill", colorHex: "2563EB", balance: 0),
+        AssetAccount(id: "acc_bank", name: "银行卡", kind: .bank, icon: "creditcard.fill", colorHex: "6366F1", balance: 0)
+    ]
+
+    static let selectableIcons: [String] = [
+        "message.fill", "yensign.circle.fill", "creditcard.fill", "building.columns.fill",
+        "wallet.pass.fill", "banknote.fill", "chart.line.uptrend.xyaxis", "dollarsign.circle.fill",
+        "iphone", "qrcode", "bag.fill", "briefcase.fill",
+        "lock.shield.fill", "star.fill", "giftcard.fill", "tray.full.fill"
+    ]
+}
+
+struct AccountTransfer: Identifiable, Codable, Hashable {
+    let id: UUID
+    var fromAccountId: String
+    var toAccountId: String
+    var amount: Double
+    var note: String
+    var date: Date
+
+    init(
+        id: UUID = UUID(),
+        fromAccountId: String,
+        toAccountId: String,
+        amount: Double,
+        note: String = "",
+        date: Date = Date()
+    ) {
+        self.id = id
+        self.fromAccountId = fromAccountId
+        self.toAccountId = toAccountId
+        self.amount = (amount * 100).rounded() / 100
+        self.note = note
+        self.date = date
+    }
+}
+
 struct Category: Identifiable, Codable, Hashable {
     let id: String
     var name: String
@@ -54,14 +166,7 @@ struct Category: Identifiable, Codable, Hashable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id
-        case name
-        case icon
-        case colorHex
-        case type
-        case isCustom
-        case isHidden
-        case monthlyBudget
+        case id, name, icon, colorHex, type, isCustom, isHidden, monthlyBudget
     }
 
     init(from decoder: Decoder) throws {
@@ -80,6 +185,14 @@ struct Category: Identifiable, Codable, Hashable {
         Color(hex: colorHex)
     }
 
+    static let allowanceIncomeCategory = Category(
+        id: "inc_allowance",
+        name: "生活费",
+        icon: "wallet.pass.fill",
+        colorHex: "14B8A6",
+        type: .income
+    )
+
     static let defaultExpenseCategories: [Category] = [
         Category(id: "exp_food", name: "餐饮", icon: "fork.knife", colorHex: "F97316", type: .expense),
         Category(id: "exp_transport", name: "交通", icon: "tram.fill", colorHex: "3B82F6", type: .expense),
@@ -97,6 +210,7 @@ struct Category: Identifiable, Codable, Hashable {
 
     static let defaultIncomeCategories: [Category] = [
         Category(id: "inc_salary", name: "工资", icon: "banknote.fill", colorHex: "10B981", type: .income),
+        allowanceIncomeCategory,
         Category(id: "inc_bonus", name: "奖金", icon: "sparkles", colorHex: "F59E0B", type: .income),
         Category(id: "inc_invest", name: "理财", icon: "chart.line.uptrend.xyaxis", colorHex: "3B82F6", type: .income),
         Category(id: "inc_parttime", name: "兼职", icon: "briefcase.fill", colorHex: "8B5CF6", type: .income),
@@ -114,8 +228,8 @@ struct Category: Identifiable, Codable, Hashable {
         "music.note", "cross.case.fill", "pills.fill", "book.fill",
         "graduationcap.fill", "tshirt.fill", "gift.fill", "pawprint.fill",
         "airplane", "dumbbell.fill", "phone.fill", "creditcard.fill",
-        "banknote.fill", "sparkles", "chart.line.uptrend.xyaxis", "briefcase.fill",
-        "doc.text.fill", "envelope.fill", "heart.fill", "star.fill"
+        "wallet.pass.fill", "banknote.fill", "sparkles", "chart.line.uptrend.xyaxis",
+        "briefcase.fill", "doc.text.fill", "envelope.fill", "star.fill"
     ]
 
     static let selectableColors: [String] = [
@@ -131,6 +245,7 @@ struct Transaction: Identifiable, Codable, Hashable {
     var amount: Double
     var type: TransactionType
     var categoryId: String
+    var accountId: String?
     var note: String
     var date: Date
 
@@ -139,6 +254,7 @@ struct Transaction: Identifiable, Codable, Hashable {
         amount: Double,
         type: TransactionType,
         categoryId: String,
+        accountId: String? = nil,
         note: String = "",
         date: Date = Date()
     ) {
@@ -146,8 +262,24 @@ struct Transaction: Identifiable, Codable, Hashable {
         self.amount = amount
         self.type = type
         self.categoryId = categoryId
+        self.accountId = accountId
         self.note = note
         self.date = date
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, amount, type, categoryId, accountId, note, date
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(UUID.self, forKey: .id)
+        self.amount = try container.decode(Double.self, forKey: .amount)
+        self.type = try container.decode(TransactionType.self, forKey: .type)
+        self.categoryId = try container.decode(String.self, forKey: .categoryId)
+        self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
+        self.note = try container.decodeIfPresent(String.self, forKey: .note) ?? ""
+        self.date = try container.decode(Date.self, forKey: .date)
     }
 }
 
@@ -171,8 +303,8 @@ struct RecurringRule: Identifiable, Codable, Hashable {
     var amount: Double
     var type: TransactionType
     var categoryId: String
+    var accountId: String?
     var frequency: RecurringFrequency
-    /// Monthly: 1...28; Weekly: 1(周日)...7(周六)
     var dayOfPeriod: Int
     var isEnabled: Bool
     var createdAt: Date
@@ -184,6 +316,7 @@ struct RecurringRule: Identifiable, Codable, Hashable {
         amount: Double,
         type: TransactionType,
         categoryId: String,
+        accountId: String? = nil,
         frequency: RecurringFrequency = .monthly,
         dayOfPeriod: Int = 1,
         isEnabled: Bool = true,
@@ -195,11 +328,31 @@ struct RecurringRule: Identifiable, Codable, Hashable {
         self.amount = amount
         self.type = type
         self.categoryId = categoryId
+        self.accountId = accountId
         self.frequency = frequency
         self.dayOfPeriod = dayOfPeriod
         self.isEnabled = isEnabled
         self.createdAt = createdAt
         self.lastGeneratedDate = lastGeneratedDate
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, amount, type, categoryId, accountId, frequency, dayOfPeriod, isEnabled, createdAt, lastGeneratedDate
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(UUID.self, forKey: .id)
+        self.title = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
+        self.amount = try container.decode(Double.self, forKey: .amount)
+        self.type = try container.decode(TransactionType.self, forKey: .type)
+        self.categoryId = try container.decode(String.self, forKey: .categoryId)
+        self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
+        self.frequency = try container.decodeIfPresent(RecurringFrequency.self, forKey: .frequency) ?? .monthly
+        self.dayOfPeriod = try container.decodeIfPresent(Int.self, forKey: .dayOfPeriod) ?? 1
+        self.isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
+        self.createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        self.lastGeneratedDate = try container.decodeIfPresent(Date.self, forKey: .lastGeneratedDate)
     }
 
     var scheduleDescription: String {
@@ -219,15 +372,19 @@ struct BackupPayload: Codable {
     var categories: [Category]
     var transactions: [Transaction]
     var recurringRules: [RecurringRule]
+    var accounts: [AssetAccount]
+    var transfers: [AccountTransfer]
     var lastBackupDate: Date?
 
     init(
-        version: Int = 3,
+        version: Int = 4,
         exportedAt: Date = Date(),
         monthlyBudget: Double = 0,
         categories: [Category] = Category.allDefaults,
         transactions: [Transaction] = [],
         recurringRules: [RecurringRule] = [],
+        accounts: [AssetAccount] = AssetAccount.defaultAccounts,
+        transfers: [AccountTransfer] = [],
         lastBackupDate: Date? = nil
     ) {
         self.version = version
@@ -236,27 +393,30 @@ struct BackupPayload: Codable {
         self.categories = categories
         self.transactions = transactions
         self.recurringRules = recurringRules
+        self.accounts = accounts
+        self.transfers = transfers
         self.lastBackupDate = lastBackupDate
     }
 
     enum CodingKeys: String, CodingKey {
-        case version
-        case exportedAt
-        case monthlyBudget
-        case categories
-        case transactions
-        case recurringRules
-        case lastBackupDate
+        case version, exportedAt, monthlyBudget, categories, transactions, recurringRules, accounts, transfers, lastBackupDate
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        let decodedVersion = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        self.version = decodedVersion
         self.exportedAt = try container.decodeIfPresent(Date.self, forKey: .exportedAt) ?? Date()
         self.monthlyBudget = try container.decodeIfPresent(Double.self, forKey: .monthlyBudget) ?? 0
         self.categories = try container.decodeIfPresent([Category].self, forKey: .categories) ?? Category.allDefaults
         self.transactions = try container.decodeIfPresent([Transaction].self, forKey: .transactions) ?? []
         self.recurringRules = try container.decodeIfPresent([RecurringRule].self, forKey: .recurringRules) ?? []
+        if let decodedAccounts = try container.decodeIfPresent([AssetAccount].self, forKey: .accounts) {
+            self.accounts = decodedAccounts
+        } else {
+            self.accounts = AssetAccount.defaultAccounts
+        }
+        self.transfers = try container.decodeIfPresent([AccountTransfer].self, forKey: .transfers) ?? []
         self.lastBackupDate = try container.decodeIfPresent(Date.self, forKey: .lastBackupDate)
     }
 }
@@ -427,6 +587,13 @@ enum Formatters {
         return f
     }()
 
+    static let dateTimeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = cnLocale
+        f.dateFormat = "M月d日 HH:mm"
+        return f
+    }()
+
     static let timeFormatter: DateFormatter = {
         let f = DateFormatter()
         f.locale = cnLocale
@@ -466,6 +633,10 @@ enum Formatters {
         return value < 0 ? "-¥\(formatted)" : "¥\(formatted)"
     }
 
+    static func maskedCurrency(_ value: Double, isHidden: Bool) -> String {
+        isHidden ? "****" : currency(value)
+    }
+
     static func compactCurrency(_ value: Double) -> String {
         if value >= 10000 {
             return String(format: "%.1fw", value / 10000)
@@ -481,6 +652,10 @@ enum Formatters {
     static func signedCurrency(_ value: Double, type: TransactionType) -> String {
         let formatted = amountFormatter.string(from: NSNumber(value: abs(value))) ?? String(format: "%.2f", abs(value))
         return "\(type.sign)¥\(formatted)"
+    }
+
+    static func maskedSignedCurrency(_ value: Double, type: TransactionType, isHidden: Bool) -> String {
+        isHidden ? "****" : signedCurrency(value, type: type)
     }
 
     static func plainAmount(_ value: Double) -> String {
