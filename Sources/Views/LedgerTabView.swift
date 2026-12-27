@@ -202,9 +202,9 @@ struct LedgerTabView: View {
             .navigationTitle("轻记账")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .navigationBarLeading) {
                     Button {
-                        withAnimation(.snappy) {
+                        withAnimation(.easeInOut(duration: 0.22)) {
                             displayMode = (displayMode == .list) ? .calendar : .list
                             if displayMode == .calendar {
                                 syncCalendarSelectionToMonth()
@@ -221,10 +221,10 @@ struct LedgerTabView: View {
                     monthSwitcher
                 }
 
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     if !isCurrentMonth {
                         Button("本月") {
-                            withAnimation(.snappy) {
+                            withAnimation(.easeInOut(duration: 0.22)) {
                                 selectedMonth = Date()
                                 selectedCalendarDay = Calendar.current.startOfDay(for: Date())
                             }
@@ -325,9 +325,10 @@ struct LedgerTabView: View {
                 Spacer()
             }
 
-            Divider()
-
-            budgetSection
+            if store.monthlyBudget > 0 {
+                Divider()
+                budgetSection
+            }
         }
         .padding(18)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -402,24 +403,6 @@ struct LedgerTabView: View {
                                 .monospacedDigit()
                         }
                     }
-                }
-            }
-            .buttonStyle(.plain)
-        } else {
-            Button {
-                showBudgetSheet = true
-            } label: {
-                HStack {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.caption)
-                        .foregroundStyle(themeAccent)
-                    Text("设置月度预算，掌握每日消费节奏")
-                        .font(.caption)
-                        .foregroundStyle(Color.secondary)
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.caption2)
-                        .foregroundStyle(Color.secondary)
                 }
             }
             .buttonStyle(.plain)
@@ -606,17 +589,16 @@ struct LedgerTabView: View {
     }
 
     private var emptyStateView: some View {
-        ContentUnavailableView {
-            Label(searchText.isEmpty ? "本月暂无账单" : "未找到匹配记录", systemImage: searchText.isEmpty ? "tray" : "magnifyingglass")
-        } description: {
-            Text(searchText.isEmpty ? "点击右下角「+」开始记录第一笔收支" : "试试更换搜索关键词")
-        }
-        .padding(.vertical, 36)
+        EmptyStateView(
+            title: searchText.isEmpty ? "本月暂无账单" : "未找到匹配记录",
+            systemImage: searchText.isEmpty ? "tray" : "magnifyingglass",
+            description: searchText.isEmpty ? "点击右下角「+」开始记录第一笔收支" : "试试更换搜索关键词"
+        )
     }
 
     private func shiftMonth(by value: Int) {
         if let updated = Calendar.current.date(byAdding: .month, value: value, to: selectedMonth) {
-            withAnimation(.snappy) {
+            withAnimation(.easeInOut(duration: 0.22)) {
                 selectedMonth = updated
                 if displayMode == .calendar {
                     syncCalendarSelectionToMonth()

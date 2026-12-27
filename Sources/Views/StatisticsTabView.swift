@@ -151,13 +151,11 @@ struct StatisticsTabView: View {
                     overviewCard
 
                     if scopedTransactions.isEmpty {
-                        ContentUnavailableView {
-                            Label("暂无统计数据", systemImage: "chart.pie")
-                        } description: {
-                            Text("该时间段内还没有\(selectedType.title)记录")
-                        }
-                        .padding(.vertical, 44)
-                        .frame(maxWidth: .infinity)
+                        EmptyStateView(
+                            title: "暂无统计数据",
+                            systemImage: "chart.pie",
+                            description: "该时间段内还没有\(selectedType.title)记录"
+                        )
                         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     } else {
                         donutChartCard
@@ -347,33 +345,18 @@ struct StatisticsTabView: View {
     }
 
     private var donutChartCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let slices = categoryStats.map {
+            DonutSlice(id: $0.id, amount: $0.amount, color: $0.category.color)
+        }
+        return VStack(alignment: .leading, spacing: 14) {
             Text("分类占比")
                 .font(.headline)
 
-            Chart(categoryStats) { item in
-                SectorMark(
-                    angle: .value("金额", item.amount),
-                    innerRadius: .ratio(0.62),
-                    angularInset: 2
-                )
-                .cornerRadius(5)
-                .foregroundStyle(item.category.color)
-            }
-            .frame(height: 210)
-            .chartBackground { _ in
-                VStack(spacing: 3) {
-                    Text("总\(selectedType.title)")
-                        .font(.caption)
-                        .foregroundStyle(Color.secondary)
-                    Text(Formatters.currency(totalAmount))
-                        .font(.headline.weight(.bold))
-                        .monospacedDigit()
-                        .minimumScaleFactor(0.7)
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: 110)
-            }
+            DonutChartView(
+                slices: slices,
+                centerTitle: "总\(selectedType.title)",
+                centerValue: Formatters.currency(totalAmount)
+            )
 
             let columns = [GridItem(.flexible()), GridItem(.flexible())]
             LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
@@ -581,7 +564,7 @@ struct StatisticsTabView: View {
     private func shiftPeriod(by value: Int) {
         let component: Calendar.Component = (scope == .month) ? .month : .year
         if let updated = Calendar.current.date(byAdding: component, value: value, to: selectedDate) {
-            withAnimation(.snappy) {
+            withAnimation(.easeInOut(duration: 0.22)) {
                 selectedDate = updated
             }
         }

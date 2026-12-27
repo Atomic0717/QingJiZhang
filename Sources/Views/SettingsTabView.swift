@@ -23,6 +23,10 @@ struct SettingsTabView: View {
     @State private var alertMessage = ""
     @State private var showAlert = false
 
+    private var themeAccent: Color {
+        (ThemeColorOption(rawValue: themeColorRaw) ?? .blue).color
+    }
+
     private var needsBackup: Bool {
         store.needsBackupReminder(intervalDays: backupReminderDays)
     }
@@ -73,14 +77,19 @@ struct SettingsTabView: View {
                     }
                 }
 
-                // Budget, Recurring & Categories
+                // Budget, Recurring & Shortcuts
                 Section("账本配置") {
                     Button {
                         showBudgetSheet = true
                     } label: {
                         HStack {
-                            Label("月度预算", systemImage: "chart.bar.doc.horizontal")
-                                .foregroundStyle(Color.primary)
+                            Label {
+                                Text("月度预算")
+                                    .foregroundStyle(Color.primary)
+                            } icon: {
+                                Image(systemName: "chart.bar.doc.horizontal")
+                                    .foregroundStyle(themeAccent)
+                            }
                             Spacer()
                             Text(store.monthlyBudget > 0 ? Formatters.currency(store.monthlyBudget) : "未设置")
                                 .foregroundStyle(Color.secondary)
@@ -100,18 +109,6 @@ struct SettingsTabView: View {
                             Spacer()
                             let activeCount = store.recurringRules.filter { $0.isEnabled }.count
                             Text(activeCount > 0 ? "\(activeCount) 条生效" : "未添加")
-                                .foregroundStyle(Color.secondary)
-                        }
-                    }
-
-                    NavigationLink {
-                        CategoryManagerView()
-                            .environmentObject(store)
-                    } label: {
-                        HStack {
-                            Label("分类管理", systemImage: "square.grid.2x2")
-                            Spacer()
-                            Text("\(store.categories.count) 个")
                                 .foregroundStyle(Color.secondary)
                         }
                     }
@@ -236,7 +233,7 @@ struct SettingsTabView: View {
                     HStack {
                         Text("应用版本")
                         Spacer()
-                        Text("轻记账 v1.1.0")
+                        Text("轻记账 v1.2.0")
                             .foregroundStyle(Color.secondary)
                     }
                 }
@@ -356,12 +353,12 @@ struct RecurringRulesView: View {
         List {
             if store.recurringRules.isEmpty {
                 Section {
-                    ContentUnavailableView {
-                        Label("暂无周期账单", systemImage: "arrow.triangle.2.circlepath")
-                    } description: {
-                        Text("添加房租、话费、会员订阅或每月工资后，到期打开 App 会自动为你入账。")
-                    }
-                    .padding(.vertical, 24)
+                    EmptyStateView(
+                        title: "暂无周期账单",
+                        systemImage: "arrow.triangle.2.circlepath",
+                        description: "添加房租、话费、会员订阅或每月工资后，到期打开 App 会自动为你入账。"
+                    )
+                    .listRowBackground(Color.clear)
                 }
             } else {
                 Section {
@@ -427,7 +424,7 @@ struct RecurringRulesView: View {
         .navigationTitle("周期固定账单")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .navigationBarTrailing) {
                 Button {
                     showAddSheet = true
                 } label: {
@@ -542,10 +539,10 @@ struct AddRecurringRuleSheet: View {
                     .disabled(parsedAmount <= 0)
                 }
             }
-            .onChange(of: type) { _, newType in
-                categoryId = store.categories(for: newType).first?.id ?? (newType == .expense ? "exp_other" : "inc_other")
+            .onChange(of: type) { newType in
+                categoryId = store.visibleCategories(for: newType).first?.id ?? (newType == .expense ? "exp_other" : "inc_other")
             }
-            .onChange(of: frequency) { _, newFreq in
+            .onChange(of: frequency) { newFreq in
                 dayOfPeriod = (newFreq == .monthly) ? 1 : 2
             }
         }
@@ -681,177 +678,3 @@ struct BudgetEditorSheet: View {
     }
 }
 
-// MARK: - Category Manager
-
-struct CategoryManagerView: View {
-    @EnvironmentObject private var store: LedgerStore
-    @State private var selectedType: TransactionType = .expense
-    @State private var showAddSheet = false
-
-    private var list: [Category] {
-        store.categories(for: selectedType)
-    }
-
-    var body: some View {
-        List {
-            Section {
-                Picker("类型", selection: $selectedType) {
-                    ForEach(TransactionType.allCases) { item in
-                        Text(item.title).tag(item)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
-            }
-
-            Section {
-                ForEach(list) { cat in
-                    HStack(spacing: 12) {
-                        ZStack {
-                            Circle()
-                                .fill(cat.color.opacity(0.15))
-                                .frame(width: 34, height: 34)
-                            Image(systemName: cat.icon)
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(cat.color)
-                        }
-                        Text(cat.name)
-                            .font(.body)
-                        Spacer()
-                        if cat.isCustom {
-                            Text("自定义")
-                                .font(.caption2)
-                                .foregroundStyle(Color.secondary)
-                        }
-                    }
-                    .swipeActions(edge: .trailing) {
-                        if cat.isCustom {
-                            Button(role: .destructive) {
-                                store.deleteCategory(id: cat.id)
-                            } label: {
-                                Label("删除", systemImage: "trash")
-                            }
-                        }
-                    }
-                }
-            } footer: {
-                Text("自定义分类可左滑删除，关联的历史账单将自动归入「其他」。")
-            }
-        }
-        .navigationTitle("分类管理")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    showAddSheet = true
-                } label: {
-                    Image(systemName: "plus")
-                }
-            }
-        }
-        .sheet(isPresented: $showAddSheet) {
-            AddCategorySheet(initialType: selectedType)
-                .environmentObject(store)
-        }
-    }
-}
-
-struct AddCategorySheet: View {
-    @EnvironmentObject private var store: LedgerStore
-    @Environment(\.dismiss) private var dismiss
-
-    let initialType: TransactionType
-
-    @State private var name = ""
-    @State private var type: TransactionType = .expense
-    @State private var selectedIcon = "star.fill"
-    @State private var selectedColorHex = "2563EB"
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section("基本信息") {
-                    Picker("类型", selection: $type) {
-                        ForEach(TransactionType.allCases) { item in
-                            Text(item.title).tag(item)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-
-                    TextField("分类名称（如：宠物、咖啡）", text: $name)
-                }
-
-                Section("颜色") {
-                    let cols = Array(repeating: GridItem(.flexible()), count: 7)
-                    LazyVGrid(columns: cols, spacing: 12) {
-                        ForEach(Category.selectableColors, id: \.self) { hex in
-                            Button {
-                                selectedColorHex = hex
-                            } label: {
-                                ZStack {
-                                    Circle()
-                                        .fill(Color(hex: hex))
-                                        .frame(width: 30, height: 30)
-                                    if selectedColorHex == hex {
-                                        Circle()
-                                            .strokeBorder(Color.white, lineWidth: 2.5)
-                                            .frame(width: 24, height: 24)
-                                    }
-                                }
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.vertical, 6)
-                }
-
-                Section("图标") {
-                    let cols = Array(repeating: GridItem(.flexible()), count: 6)
-                    LazyVGrid(columns: cols, spacing: 12) {
-                        ForEach(Category.selectableIcons, id: \.self) { icon in
-                            let isSelected = selectedIcon == icon
-                            Button {
-                                selectedIcon = icon
-                            } label: {
-                                ZStack {
-                                    Circle()
-                                        .fill(isSelected ? Color(hex: selectedColorHex) : Color(.secondarySystemFill))
-                                        .frame(width: 40, height: 40)
-                                    Image(systemName: icon)
-                                        .font(.system(size: 16, weight: .medium))
-                                        .foregroundStyle(isSelected ? Color.white : Color.primary)
-                                }
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.vertical, 6)
-                }
-            }
-            .navigationTitle("新增分类")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("添加") {
-                        store.addCategory(
-                            name: name,
-                            icon: selectedIcon,
-                            colorHex: selectedColorHex,
-                            type: type
-                        )
-                        dismiss()
-                    }
-                    .fontWeight(.semibold)
-                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
-            .onAppear {
-                type = initialType
-            }
-        }
-    }
-}

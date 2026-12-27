@@ -26,6 +26,11 @@ struct QingJiZhangApp: App {
                         Label("明细", systemImage: "list.bullet.rectangle.portrait")
                     }
 
+                CategoriesTabView()
+                    .tabItem {
+                        Label("分类", systemImage: "square.grid.2x2")
+                    }
+
                 StatisticsTabView()
                     .tabItem {
                         Label("统计", systemImage: "chart.pie")
@@ -45,7 +50,7 @@ struct QingJiZhangApp: App {
                 AddTransactionSheet(draft: draft)
                     .environmentObject(store)
             }
-            .onChange(of: scenePhase) { _, newPhase in
+            .onChange(of: scenePhase) { newPhase in
                 if newPhase == .active {
                     store.reloadFromDisk()
                     store.processDueRecurringRules()

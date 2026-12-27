@@ -60,6 +60,7 @@ enum LedgerPersistence {
         } else {
             let defaultId = type == .expense ? "exp_food" : "inc_salary"
             matchedCategory = payload.categories.first(where: { $0.id == defaultId })
+                ?? payload.categories.first(where: { $0.type == type && !$0.isHidden })
                 ?? payload.categories.first(where: { $0.type == type })
                 ?? Category(id: type == .expense ? "exp_other" : "inc_other", name: "其他", icon: "ellipsis.circle.fill", colorHex: "64748B", type: type)
         }
@@ -73,7 +74,7 @@ enum LedgerPersistence {
         )
         payload.transactions.insert(tx, at: 0)
         payload.transactions.sort { $0.date > $1.date }
-        payload.version = 2
+        payload.version = 3
         payload.exportedAt = Date()
         savePayload(payload)
         return (tx, matchedCategory.name)
@@ -107,7 +108,7 @@ final class LedgerStore: ObservableObject {
 
     private func save() {
         let payload = BackupPayload(
-            version: 2,
+            version: 3,
             exportedAt: Date(),
             monthlyBudget: monthlyBudget,
             categories: categories,
@@ -228,7 +229,6 @@ final class LedgerStore: ObservableObject {
             let dueStart = cal.startOfDay(for: latestDue)
             let createdStart = cal.startOfDay(for: rule.createdAt)
 
-            // Only generate dates on or after the rule's creation day, and up to today
             guard dueStart >= createdStart, dueStart <= todayStart else { continue }
 
             if let lastGen = rule.lastGeneratedDate {
@@ -290,6 +290,15 @@ final class LedgerStore: ObservableObject {
         categories.filter { $0.type == type }
     }
 
+    func visibleCategories(for type: TransactionType) -> [Category] {
+        let visible = categories.filter { $0.type == type && !$0.isHidden }
+        return visible.isEmpty ? categories.filter { $0.type == type } : visible
+    }
+
+    func hiddenCategories(for type: TransactionType) -> [Category] {
+        categories.filter { $0.type == type && $0.isHidden }
+    }
+
     func category(for id: String, type: TransactionType) -> Category {
         if let found = categories.first(where: { $0.id == id }) {
             return found
@@ -301,7 +310,13 @@ final class LedgerStore: ObservableObject {
         return Category(id: fallbackId, name: "其他", icon: "ellipsis.circle.fill", colorHex: "64748B", type: type)
     }
 
-    func addCategory(name: String, icon: String, colorHex: String, type: TransactionType) {
+    func addCategory(
+        name: String,
+        icon: String,
+        colorHex: String,
+        type: TransactionType,
+        monthlyBudget: Double = 0
+    ) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let newCategory = Category(
@@ -309,9 +324,47 @@ final class LedgerStore: ObservableObject {
             icon: icon,
             colorHex: colorHex,
             type: type,
-            isCustom: true
+            isCustom: true,
+            isHidden: false,
+            monthlyBudget: max(0, monthlyBudget)
         )
         categories.append(newCategory)
+        save()
+    }
+
+    func updateCategory(_ updated: Category) {
+        guard let idx = categories.firstIndex(where: { $0.id == updated.id }) else { return }
+        var clean = updated
+        clean.name = updated.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.name.isEmpty else { return }
+        clean.monthlyBudget = max(0, updated.monthlyBudget)
+        categories[idx] = clean
+        save()
+    }
+
+    func toggleCategoryHidden(id: String) {
+        guard let idx = categories.firstIndex(where: { $0.id == id }) else { return }
+        let cat = categories[idx]
+        if !cat.isHidden {
+            // Keep at least 1 visible category per type
+            let visibleCount = categories.filter { $0.type == cat.type && !$0.isHidden }.count
+            guard visibleCount > 1 else { return }
+        }
+        categories[idx].isHidden.toggle()
+        save()
+    }
+
+    func moveVisibleCategories(for type: TransactionType, from source: IndexSet, to destination: Int) {
+        var visible = categories.filter { $0.type == type && !$0.isHidden }
+        let hidden = categories.filter { $0.type == type && $0.isHidden }
+        let others = categories.filter { $0.type != type }
+
+        visible.move(fromOffsets: source, toOffset: destination)
+        if type == .expense {
+            categories = visible + hidden + others
+        } else {
+            categories = others + visible + hidden
+        }
         save()
     }
 
@@ -442,7 +495,7 @@ final class LedgerStore: ObservableObject {
 
     func generateBackupJSON() -> String {
         let payload = BackupPayload(
-            version: 2,
+            version: 3,
             exportedAt: Date(),
             monthlyBudget: monthlyBudget,
             categories: categories,

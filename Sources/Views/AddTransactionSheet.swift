@@ -10,6 +10,8 @@ struct AddTransactionSheet: View {
     let editingTransaction: Transaction?
     let initialDate: Date?
     let initialDraft: TransactionDraft?
+    let initialType: TransactionType?
+    let initialCategoryId: String?
 
     @State private var type: TransactionType = .expense
     @State private var selectedCategoryId: String = "exp_food"
@@ -28,11 +30,15 @@ struct AddTransactionSheet: View {
     init(
         editingTransaction: Transaction? = nil,
         initialDate: Date? = nil,
-        draft: TransactionDraft? = nil
+        draft: TransactionDraft? = nil,
+        initialType: TransactionType? = nil,
+        initialCategoryId: String? = nil
     ) {
         self.editingTransaction = editingTransaction
         self.initialDate = initialDate
         self.initialDraft = draft
+        self.initialType = initialType
+        self.initialCategoryId = initialCategoryId
     }
 
     private var themeAccent: Color {
@@ -40,7 +46,12 @@ struct AddTransactionSheet: View {
     }
 
     private var availableCategories: [Category] {
-        store.categories(for: type)
+        var list = store.visibleCategories(for: type)
+        if !list.contains(where: { $0.id == selectedCategoryId }),
+           let current = store.categories.first(where: { $0.id == selectedCategoryId && $0.type == type }) {
+            list.append(current)
+        }
+        return list
     }
 
     private var frequentNotes: [String] {
@@ -177,13 +188,19 @@ struct AddTransactionSheet: View {
                 } else if let draft = initialDraft {
                     applyDraft(draft)
                 } else {
-                    selectedCategoryId = store.categories(for: .expense).first?.id ?? "exp_food"
+                    let targetType = initialType ?? .expense
+                    type = targetType
+                    if let presetCat = initialCategoryId {
+                        selectedCategoryId = presetCat
+                    } else {
+                        selectedCategoryId = store.visibleCategories(for: targetType).first?.id ?? (targetType == .expense ? "exp_food" : "inc_salary")
+                    }
                     if let preset = initialDate {
                         date = preset
                     }
                 }
             }
-            .onChange(of: pickedPhotoItem) { _, newItem in
+            .onChange(of: pickedPhotoItem) { newItem in
                 guard let newItem else { return }
                 isScanningImage = true
                 Task {
@@ -202,8 +219,8 @@ struct AddTransactionSheet: View {
                     }
                 }
             }
-            .onChange(of: type) { _, newType in
-                let list = store.categories(for: newType)
+            .onChange(of: type) { newType in
+                let list = store.visibleCategories(for: newType)
                 if !list.contains(where: { $0.id == selectedCategoryId }) {
                     selectedCategoryId = list.first?.id ?? (newType == .expense ? "exp_other" : "inc_other")
                 }
@@ -243,7 +260,7 @@ struct AddTransactionSheet: View {
 
                 if !ocrRawText.isEmpty {
                     Button(showRawOCRText ? "收起原文" : "查看原文") {
-                        withAnimation(.snappy) {
+                        withAnimation(.easeInOut(duration: 0.2)) {
                             showRawOCRText.toggle()
                         }
                     }

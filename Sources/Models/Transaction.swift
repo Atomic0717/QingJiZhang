@@ -30,6 +30,8 @@ struct Category: Identifiable, Codable, Hashable {
     var colorHex: String
     var type: TransactionType
     var isCustom: Bool
+    var isHidden: Bool
+    var monthlyBudget: Double
 
     init(
         id: String = UUID().uuidString,
@@ -37,7 +39,9 @@ struct Category: Identifiable, Codable, Hashable {
         icon: String,
         colorHex: String,
         type: TransactionType,
-        isCustom: Bool = false
+        isCustom: Bool = false,
+        isHidden: Bool = false,
+        monthlyBudget: Double = 0
     ) {
         self.id = id
         self.name = name
@@ -45,6 +49,31 @@ struct Category: Identifiable, Codable, Hashable {
         self.colorHex = colorHex
         self.type = type
         self.isCustom = isCustom
+        self.isHidden = isHidden
+        self.monthlyBudget = max(0, monthlyBudget)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case icon
+        case colorHex
+        case type
+        case isCustom
+        case isHidden
+        case monthlyBudget
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(String.self, forKey: .id)
+        self.name = try container.decode(String.self, forKey: .name)
+        self.icon = try container.decode(String.self, forKey: .icon)
+        self.colorHex = try container.decode(String.self, forKey: .colorHex)
+        self.type = try container.decode(TransactionType.self, forKey: .type)
+        self.isCustom = try container.decodeIfPresent(Bool.self, forKey: .isCustom) ?? false
+        self.isHidden = try container.decodeIfPresent(Bool.self, forKey: .isHidden) ?? false
+        self.monthlyBudget = max(0, try container.decodeIfPresent(Double.self, forKey: .monthlyBudget) ?? 0)
     }
 
     var color: Color {
@@ -193,7 +222,7 @@ struct BackupPayload: Codable {
     var lastBackupDate: Date?
 
     init(
-        version: Int = 2,
+        version: Int = 3,
         exportedAt: Date = Date(),
         monthlyBudget: Double = 0,
         categories: [Category] = Category.allDefaults,
