@@ -33,8 +33,13 @@ jobs:
           fi
           xcodegen --version
 
-      - name: 生成 Xcode 工程
-        run: xcodegen generate
+      - name: 读取版本号并生成 Xcode 工程
+        id: version
+        run: |
+          VERSION=$(grep 'MARKETING_VERSION:' project.yml | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "app_version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Current Version: v$VERSION"
+          xcodegen generate
 
       - name: 编译无签名 iOS 应用
         run: |
@@ -50,38 +55,41 @@ jobs:
             AD_HOC_CODE_SIGNING_ALLOWED=NO \
             build
 
-      - name: 打包生成 IPA
+      - name: 打包生成带版本号的 IPA
         run: |
-          rm -rf Payload QingJiZhang.ipa
+          VERSION="${{ steps.version.outputs.app_version }}"
+          IPA_NAME="QingJiZhang-v${VERSION}.ipa"
+          rm -rf Payload QingJiZhang*.ipa
           mkdir -p Payload
           cp -r build/Build/Products/Release-iphoneos/QingJiZhang.app Payload/
-          zip -r -9 QingJiZhang.ipa Payload
-          ls -lh QingJiZhang.ipa
+          zip -r -9 "$IPA_NAME" Payload
+          ls -lh "$IPA_NAME"
 
       - name: 上传 IPA 构建产物
         uses: actions/upload-artifact@v4
         with:
-          name: QingJiZhang-IPA
-          path: QingJiZhang.ipa
+          name: QingJiZhang-v${{ steps.version.outputs.app_version }}-IPA
+          path: QingJiZhang-v${{ steps.version.outputs.app_version }}.ipa
           retention-days: 30
 
-      - name: 发布到 GitHub Releases（方便手机直接下载）
+      - name: 按版本号独立发布到 GitHub Releases（保留所有历史版本）
         continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest
-          name: 轻记账 v1.1.0 最新版 IPA
+          tag_name: v${{ steps.version.outputs.app_version }}
+          name: 轻记账 v${{ steps.version.outputs.app_version }}
           body: |
-            轻记账 v1.1.0 自动编译的无签名 `.ipa` 安装包，可直接通过 **SideStore** 覆盖安装（保留已有账单数据）。
+            **适用系统与安装方式**：全面支持 **iOS 16+**，兼容 **巨魔（TrollStore）永久安装** 及高版本 iOS **侧载安装**（SideStore / AltStore / Sideloadly）。单 Target 架构仅占 1 个 App ID，直接覆盖安装即可无损保留历史账单数据。
 
-            本次更新亮点：
-            - 支付截图离线 OCR 识别记账（快捷指令「截屏 → 截图识别记账」+ App 内相册识图，自动提取金额/商户/分类并弹窗校对修改）
-            - 内置 Apple 快捷指令「快捷记一笔」（不额外占 SideStore App ID）
-            - 周期固定账单（每月/每周到期自动入账）
-            - 记账高频备注一键点选
-            - 首页月度收支日历热力图
-            - 统计页分类点击下钻、环比对比、单笔大额 Top 5
-            - 定期 JSON 备份提醒与红点提示
-            - 6 套精选自定义主题强调色
-          files: QingJiZhang.ipa
+            ### v${{ steps.version.outputs.app_version }} 更新亮点
+            - **全面适配 iOS 16+ 巨魔安装**：降低最低系统要求至 iOS 16.0，兼容重构空状态、环图等组件，彻底解决 iOS 16 巨魔设备启动闪退问题
+            - **新增「分类」主标签页**（位于「明细」与「统计」之间）：
+              - 直观查看各分类本月/全部收支金额、笔数与占比排行
+              - 支持一键切换「按金额排行 / 自定义顺序」，自定义模式下支持拖拽调序并同步至记账页
+              - 支持新增/编辑分类（改名、换图标、换颜色）、左滑删除自定义分类、隐藏及恢复内置分类
+              - 点击分类可查看全部明细并一键「按此分类记一笔」
+              - 内置零打扰的「分类单独预算」（静默收纳于编辑分类选填项，未设置时不占任何界面提示）
+            - **界面修复与精简**：修复设置页「月度预算」图标颜色不随主题色变化的问题；未开启月度总预算时首页保持极简无提示文字
+            - **发布体验升级**：每个版本按版本号独立保留 GitHub Releases 历史记录，安装包自动带版本号命名（`QingJiZhang-v${{ steps.version.outputs.app_version }}.ipa`）
+          files: QingJiZhang-v${{ steps.version.outputs.app_version }}.ipa
           make_latest: true
