@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 enum TransactionType: String, Codable, CaseIterable, Identifiable {
@@ -121,12 +122,114 @@ struct Transaction: Identifiable, Codable, Hashable {
     }
 }
 
+enum RecurringFrequency: String, Codable, CaseIterable, Identifiable {
+    case monthly
+    case weekly
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .monthly: return "每月"
+        case .weekly: return "每周"
+        }
+    }
+}
+
+struct RecurringRule: Identifiable, Codable, Hashable {
+    let id: UUID
+    var title: String
+    var amount: Double
+    var type: TransactionType
+    var categoryId: String
+    var frequency: RecurringFrequency
+    /// Monthly: 1...28; Weekly: 1(周日)...7(周六)
+    var dayOfPeriod: Int
+    var isEnabled: Bool
+    var createdAt: Date
+    var lastGeneratedDate: Date?
+
+    init(
+        id: UUID = UUID(),
+        title: String,
+        amount: Double,
+        type: TransactionType,
+        categoryId: String,
+        frequency: RecurringFrequency = .monthly,
+        dayOfPeriod: Int = 1,
+        isEnabled: Bool = true,
+        createdAt: Date = Date(),
+        lastGeneratedDate: Date? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.amount = amount
+        self.type = type
+        self.categoryId = categoryId
+        self.frequency = frequency
+        self.dayOfPeriod = dayOfPeriod
+        self.isEnabled = isEnabled
+        self.createdAt = createdAt
+        self.lastGeneratedDate = lastGeneratedDate
+    }
+
+    var scheduleDescription: String {
+        switch frequency {
+        case .monthly:
+            return "每月 \(dayOfPeriod) 日"
+        case .weekly:
+            return "每\(Formatters.weekdayName(for: dayOfPeriod))"
+        }
+    }
+}
+
 struct BackupPayload: Codable {
     var version: Int
     var exportedAt: Date
     var monthlyBudget: Double
     var categories: [Category]
     var transactions: [Transaction]
+    var recurringRules: [RecurringRule]
+    var lastBackupDate: Date?
+
+    init(
+        version: Int = 2,
+        exportedAt: Date = Date(),
+        monthlyBudget: Double = 0,
+        categories: [Category] = Category.allDefaults,
+        transactions: [Transaction] = [],
+        recurringRules: [RecurringRule] = [],
+        lastBackupDate: Date? = nil
+    ) {
+        self.version = version
+        self.exportedAt = exportedAt
+        self.monthlyBudget = monthlyBudget
+        self.categories = categories
+        self.transactions = transactions
+        self.recurringRules = recurringRules
+        self.lastBackupDate = lastBackupDate
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case version
+        case exportedAt
+        case monthlyBudget
+        case categories
+        case transactions
+        case recurringRules
+        case lastBackupDate
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        self.exportedAt = try container.decodeIfPresent(Date.self, forKey: .exportedAt) ?? Date()
+        self.monthlyBudget = try container.decodeIfPresent(Double.self, forKey: .monthlyBudget) ?? 0
+        self.categories = try container.decodeIfPresent([Category].self, forKey: .categories) ?? Category.allDefaults
+        self.transactions = try container.decodeIfPresent([Transaction].self, forKey: .transactions) ?? []
+        self.recurringRules = try container.decodeIfPresent([RecurringRule].self, forKey: .recurringRules) ?? []
+        self.lastBackupDate = try container.decodeIfPresent(Date.self, forKey: .lastBackupDate)
+    }
 }
 
 enum AppearanceMode: String, CaseIterable, Identifiable {
@@ -149,6 +252,80 @@ enum AppearanceMode: String, CaseIterable, Identifiable {
         case .system: return nil
         case .light: return .light
         case .dark: return .dark
+        }
+    }
+}
+
+enum ThemeColorOption: String, CaseIterable, Identifiable {
+    case blue
+    case teal
+    case green
+    case amber
+    case rose
+    case slate
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .blue: return "经典蓝"
+        case .teal: return "松石绿"
+        case .green: return "森林绿"
+        case .amber: return "暖琥珀"
+        case .rose: return "珊瑚红"
+        case .slate: return "极简墨"
+        }
+    }
+
+    var color: Color {
+        let lightHex: String
+        let darkHex: String
+        switch self {
+        case .blue:
+            lightHex = "2563EB"; darkHex = "60A5FA"
+        case .teal:
+            lightHex = "0D9488"; darkHex = "2DD4BF"
+        case .green:
+            lightHex = "16A34A"; darkHex = "4ADE80"
+        case .amber:
+            lightHex = "D97706"; darkHex = "FBBF24"
+        case .rose:
+            lightHex = "E11D48"; darkHex = "FB7185"
+        case .slate:
+            lightHex = "334155"; darkHex = "94A3B8"
+        }
+        return Color(uiColor: UIColor { trait in
+            let hex = trait.userInterfaceStyle == .dark ? darkHex : lightHex
+            return UIColor(Color(hex: hex))
+        })
+    }
+
+    var swatchHex: String {
+        switch self {
+        case .blue: return "2563EB"
+        case .teal: return "0D9488"
+        case .green: return "16A34A"
+        case .amber: return "D97706"
+        case .rose: return "E11D48"
+        case .slate: return "334155"
+        }
+    }
+}
+
+enum BackupReminderInterval: Int, CaseIterable, Identifiable {
+    case off = 0
+    case weekly = 7
+    case biweekly = 14
+    case monthly = 30
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .off: return "关闭"
+        case .weekly: return "每 7 天"
+        case .biweekly: return "每 14 天"
+        case .monthly: return "每 30 天"
         }
     }
 }
@@ -214,6 +391,13 @@ enum Formatters {
         return f
     }()
 
+    static let fullDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = cnLocale
+        f.dateFormat = "yyyy年M月d日"
+        return f
+    }()
+
     static let timeFormatter: DateFormatter = {
         let f = DateFormatter()
         f.locale = cnLocale
@@ -235,9 +419,34 @@ enum Formatters {
         return f
     }()
 
+    static func weekdayName(for weekday: Int) -> String {
+        switch weekday {
+        case 1: return "周日"
+        case 2: return "周一"
+        case 3: return "周二"
+        case 4: return "周三"
+        case 5: return "周四"
+        case 6: return "周五"
+        case 7: return "周六"
+        default: return "周一"
+        }
+    }
+
     static func currency(_ value: Double) -> String {
         let formatted = amountFormatter.string(from: NSNumber(value: abs(value))) ?? String(format: "%.2f", abs(value))
         return value < 0 ? "-¥\(formatted)" : "¥\(formatted)"
+    }
+
+    static func compactCurrency(_ value: Double) -> String {
+        if value >= 10000 {
+            return String(format: "%.1fw", value / 10000)
+        } else if value >= 1000 {
+            return String(format: "%.0f", value)
+        } else if value == floor(value) {
+            return String(format: "%.0f", value)
+        } else {
+            return String(format: "%.1f", value)
+        }
     }
 
     static func signedCurrency(_ value: Double, type: TransactionType) -> String {

@@ -1,11 +1,15 @@
 import SwiftUI
+import PhotosUI
 import UIKit
 
 struct AddTransactionSheet: View {
     @EnvironmentObject private var store: LedgerStore
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("themeColor") private var themeColorRaw: String = ThemeColorOption.blue.rawValue
 
     let editingTransaction: Transaction?
+    let initialDate: Date?
+    let initialDraft: TransactionDraft?
 
     @State private var type: TransactionType = .expense
     @State private var selectedCategoryId: String = "exp_food"
@@ -14,14 +18,33 @@ struct AddTransactionSheet: View {
     @State private var date: Date = Date()
     @State private var showDatePicker: Bool = false
     @State private var showDeleteConfirm: Bool = false
+    @State private var ocrBannerText: String?
+    @State private var ocrRawText: String = ""
+    @State private var showRawOCRText: Bool = false
+    @State private var pickedPhotoItem: PhotosPickerItem?
+    @State private var isScanningImage: Bool = false
     @FocusState private var isNoteFocused: Bool
 
-    init(editingTransaction: Transaction? = nil) {
+    init(
+        editingTransaction: Transaction? = nil,
+        initialDate: Date? = nil,
+        draft: TransactionDraft? = nil
+    ) {
         self.editingTransaction = editingTransaction
+        self.initialDate = initialDate
+        self.initialDraft = draft
+    }
+
+    private var themeAccent: Color {
+        (ThemeColorOption(rawValue: themeColorRaw) ?? .blue).color
     }
 
     private var availableCategories: [Category] {
         store.categories(for: type)
+    }
+
+    private var frequentNotes: [String] {
+        store.frequentNotes(for: selectedCategoryId, limit: 6)
     }
 
     private var evaluatedAmount: Double? {
@@ -43,6 +66,11 @@ struct AddTransactionSheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                // OCR review banner when populated from screenshot
+                if let banner = ocrBannerText {
+                    ocrReviewBanner(banner)
+                }
+
                 // Amount display header
                 amountHeader
                     .padding(.horizontal, 20)
@@ -67,6 +95,13 @@ struct AddTransactionSheet: View {
                 }
 
                 Divider()
+
+                // Frequent note chips (1-tap fill)
+                if !frequentNotes.isEmpty {
+                    frequentNotesBar
+                        .padding(.top, 8)
+                        .background(Color(.secondarySystemGroupedBackground))
+                }
 
                 // Compact date & note bar
                 metadataBar
@@ -104,8 +139,16 @@ struct AddTransactionSheet: View {
                             showDeleteConfirm = true
                         } label: {
                             Image(systemName: "trash")
-                                .foregroundStyle(.red)
+                                .foregroundStyle(Color.red)
                         }
+                    } else if isScanningImage {
+                        ProgressView()
+                    } else {
+                        PhotosPicker(selection: $pickedPhotoItem, matching: .images) {
+                            Image(systemName: "doc.text.viewfinder")
+                                .font(.body.weight(.medium))
+                        }
+                        .accessibilityLabel("识别支付截图")
                     }
                 }
             }
@@ -131,8 +174,32 @@ struct AddTransactionSheet: View {
                     expression = Formatters.plainAmount(tx.amount)
                     note = tx.note
                     date = tx.date
+                } else if let draft = initialDraft {
+                    applyDraft(draft)
                 } else {
                     selectedCategoryId = store.categories(for: .expense).first?.id ?? "exp_food"
+                    if let preset = initialDate {
+                        date = preset
+                    }
+                }
+            }
+            .onChange(of: pickedPhotoItem) { _, newItem in
+                guard let newItem else { return }
+                isScanningImage = true
+                Task {
+                    if let data = try? await newItem.loadTransferable(type: Data.self) {
+                        let draft = await PaymentScreenshotParser.parse(imageData: data, categories: store.categories)
+                        await MainActor.run {
+                            applyDraft(draft)
+                            isScanningImage = false
+                            pickedPhotoItem = nil
+                        }
+                    } else {
+                        await MainActor.run {
+                            isScanningImage = false
+                            pickedPhotoItem = nil
+                        }
+                    }
                 }
             }
             .onChange(of: type) { _, newType in
@@ -145,6 +212,74 @@ struct AddTransactionSheet: View {
     }
 
     // MARK: - Subviews
+
+    private func applyDraft(_ draft: TransactionDraft) {
+        type = draft.type
+        selectedCategoryId = draft.categoryId
+        if let amt = draft.amount, amt > 0 {
+            expression = Formatters.plainAmount(amt)
+        }
+        if !draft.note.isEmpty {
+            note = draft.note
+        }
+        ocrBannerText = draft.sourceLabel
+        ocrRawText = draft.rawOCRText
+        showRawOCRText = false
+    }
+
+    private func ocrReviewBanner(_ message: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: "doc.text.viewfinder")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(themeAccent)
+
+                Text(message)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(2)
+
+                Spacer()
+
+                if !ocrRawText.isEmpty {
+                    Button(showRawOCRText ? "收起原文" : "查看原文") {
+                        withAnimation(.snappy) {
+                            showRawOCRText.toggle()
+                        }
+                    }
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(themeAccent)
+                }
+
+                Button {
+                    withAnimation {
+                        ocrBannerText = nil
+                        showRawOCRText = false
+                    }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Color.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+
+            if showRawOCRText && !ocrRawText.isEmpty {
+                ScrollView {
+                    Text(ocrRawText)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(Color.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 72)
+                .padding(8)
+                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background(themeAccent.opacity(0.10))
+    }
 
     private var amountHeader: some View {
         let currentCategory = store.category(for: selectedCategoryId, type: type)
@@ -161,11 +296,11 @@ struct AddTransactionSheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(currentCategory.name)
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondary)
                 if hasPendingOperator, let result = evaluatedAmount {
                     Text("= ¥\(Formatters.plainAmount(result))")
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondary)
                 }
             }
 
@@ -174,7 +309,7 @@ struct AddTransactionSheet: View {
             HStack(alignment: .firstTextBaseline, spacing: 2) {
                 Text("¥")
                     .font(.title3.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondary)
                 Text(expression)
                     .font(.system(size: 34, weight: .bold, design: .rounded))
                     .monospacedDigit()
@@ -203,13 +338,43 @@ struct AddTransactionSheet: View {
                 }
                 Text(category.name)
                     .font(.caption.weight(isSelected ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? .primary : .secondary)
+                    .foregroundStyle(isSelected ? Color.primary : Color.secondary)
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 4)
         }
         .buttonStyle(.plain)
+    }
+
+    private var frequentNotesBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Image(systemName: "clock.arrow.circlepath")
+                    .font(.caption2)
+                    .foregroundStyle(Color.secondary)
+                ForEach(frequentNotes, id: \.self) { chip in
+                    let isActive = note == chip
+                    Button {
+                        lightHaptic()
+                        note = chip
+                        isNoteFocused = false
+                    } label: {
+                        Text(chip)
+                            .font(.caption.weight(isActive ? .semibold : .regular))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(
+                                isActive ? themeAccent.opacity(0.16) : Color(.tertiarySystemFill),
+                                in: Capsule()
+                            )
+                            .foregroundStyle(isActive ? themeAccent : Color.primary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 14)
+        }
     }
 
     private var metadataBar: some View {
@@ -227,18 +392,28 @@ struct AddTransactionSheet: View {
                 .padding(.horizontal, 11)
                 .padding(.vertical, 7)
                 .background(Color(.tertiarySystemFill), in: Capsule())
-                .foregroundStyle(.primary)
+                .foregroundStyle(Color.primary)
             }
             .buttonStyle(.plain)
 
             HStack(spacing: 6) {
                 Image(systemName: "pencil")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondary)
                 TextField("添加备注（选填）", text: $note)
                     .font(.subheadline)
                     .focused($isNoteFocused)
                     .submitLabel(.done)
+                if !note.isEmpty {
+                    Button {
+                        note = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.caption)
+                            .foregroundStyle(Color.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
@@ -331,7 +506,7 @@ struct AddTransactionSheet: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 50)
                 .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .foregroundStyle(.primary)
+                .foregroundStyle(Color.primary)
         }
         .buttonStyle(.plain)
     }
@@ -347,7 +522,7 @@ struct AddTransactionSheet: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 50)
                 .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .foregroundStyle(.primary)
+                .foregroundStyle(Color.primary)
         }
         .buttonStyle(.plain)
     }
@@ -370,7 +545,7 @@ struct AddTransactionSheet: View {
             .frame(maxWidth: .infinity)
             .frame(height: 50)
             .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .foregroundStyle(.primary)
+            .foregroundStyle(Color.primary)
         }
         .buttonStyle(.plain)
     }
@@ -392,10 +567,10 @@ struct AddTransactionSheet: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 50)
                 .background(
-                    (hasPendingOperator || canSave) ? Color.accentColor : Color.accentColor.opacity(0.4),
+                    (hasPendingOperator || canSave) ? themeAccent : themeAccent.opacity(0.4),
                     in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                 )
-                .foregroundStyle(.white)
+                .foregroundStyle(Color.white)
         }
         .buttonStyle(.plain)
         .disabled(!hasPendingOperator && !canSave)
@@ -446,10 +621,7 @@ struct AddTransactionSheet: View {
 
     private func appendOperator(_ op: String) {
         guard let last = expression.last else { return }
-        if last == "+" || last == "-" {
-            expression.removeLast()
-            expression.append(op)
-        } else if last == "." {
+        if last == "+" || last == "-" || last == "." {
             expression.removeLast()
             expression.append(op)
         } else {

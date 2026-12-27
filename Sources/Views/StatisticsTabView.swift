@@ -3,6 +3,7 @@ import Charts
 
 struct StatisticsTabView: View {
     @EnvironmentObject private var store: LedgerStore
+    @AppStorage("themeColor") private var themeColorRaw: String = ThemeColorOption.blue.rawValue
 
     enum PeriodScope: String, CaseIterable, Identifiable {
         case month = "按月"
@@ -28,21 +29,43 @@ struct StatisticsTabView: View {
     @State private var scope: PeriodScope = .month
     @State private var selectedType: TransactionType = .expense
     @State private var selectedDate: Date = Date()
+    @State private var drilldownCategory: Category?
+    @State private var editingTransaction: Transaction?
+
+    private var themeAccent: Color {
+        (ThemeColorOption(rawValue: themeColorRaw) ?? .blue).color
+    }
 
     private var scopedTransactions: [Transaction] {
+        transactionsFor(date: selectedDate, scope: scope, type: selectedType)
+    }
+
+    private var previousPeriodTotal: Double {
+        let cal = Calendar.current
+        let component: Calendar.Component = (scope == .month) ? .month : .year
+        guard let prevDate = cal.date(byAdding: component, value: -1, to: selectedDate) else { return 0 }
+        return transactionsFor(date: prevDate, scope: scope, type: selectedType)
+            .reduce(0) { $0 + $1.amount }
+    }
+
+    private func transactionsFor(date: Date, scope: PeriodScope, type: TransactionType) -> [Transaction] {
         let base: [Transaction]
         switch scope {
         case .month:
-            base = store.transactions(inMonth: selectedDate)
+            base = store.transactions(inMonth: date)
         case .year:
-            let year = Calendar.current.component(.year, from: selectedDate)
+            let year = Calendar.current.component(.year, from: date)
             base = store.transactions(inYear: year)
         }
-        return base.filter { $0.type == selectedType }
+        return base.filter { $0.type == type }
     }
 
     private var totalAmount: Double {
         scopedTransactions.reduce(0) { $0 + $1.amount }
+    }
+
+    private var topTransactions: [Transaction] {
+        Array(scopedTransactions.sorted { $0.amount > $1.amount }.prefix(5))
     }
 
     private var averageAmount: Double {
@@ -124,10 +147,7 @@ struct StatisticsTabView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    // Scope & Type controls
                     controlsCard
-
-                    // Overview strip
                     overviewCard
 
                     if scopedTransactions.isEmpty {
@@ -143,6 +163,7 @@ struct StatisticsTabView: View {
                         donutChartCard
                         trendChartCard
                         rankingCard
+                        topTransactionsCard
                     }
                 }
                 .padding(.horizontal, 16)
@@ -151,6 +172,18 @@ struct StatisticsTabView: View {
             .background(Color(.systemGroupedBackground))
             .navigationTitle("统计")
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(item: $drilldownCategory) { cat in
+                CategoryDetailSheet(
+                    category: cat,
+                    periodTitle: periodTitle,
+                    transactions: scopedTransactions.filter { $0.categoryId == cat.id }
+                )
+                .environmentObject(store)
+            }
+            .sheet(item: $editingTransaction) { tx in
+                AddTransactionSheet(editingTransaction: tx)
+                    .environmentObject(store)
+            }
         }
     }
 
@@ -184,7 +217,7 @@ struct StatisticsTabView: View {
                 } label: {
                     Image(systemName: "chevron.left")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondary)
                         .frame(width: 34, height: 30)
                 }
 
@@ -201,7 +234,7 @@ struct StatisticsTabView: View {
                 } label: {
                     Image(systemName: "chevron.right")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondary)
                         .frame(width: 34, height: 30)
                 }
             }
@@ -211,34 +244,97 @@ struct StatisticsTabView: View {
     }
 
     private var overviewCard: some View {
-        HStack(spacing: 0) {
-            statMetric(
-                title: "总\(selectedType.title)",
-                value: Formatters.currency(totalAmount),
-                color: selectedType == .expense ? .primary : .green
-            )
-            Divider().frame(height: 36)
-            statMetric(
-                title: "记账笔数",
-                value: "\(scopedTransactions.count) 笔",
-                color: .primary
-            )
-            Divider().frame(height: 36)
-            statMetric(
-                title: scope == .month ? "日均\(selectedType.title)" : "月均\(selectedType.title)",
-                value: Formatters.currency(averageAmount),
-                color: .primary
-            )
+        VStack(spacing: 12) {
+            HStack(spacing: 0) {
+                statMetric(
+                    title: "总\(selectedType.title)",
+                    value: Formatters.currency(totalAmount),
+                    color: selectedType == .expense ? Color.primary : Color.green
+                )
+                Divider().frame(height: 36)
+                statMetric(
+                    title: "记账笔数",
+                    value: "\(scopedTransactions.count) 笔",
+                    color: Color.primary
+                )
+                Divider().frame(height: 36)
+                statMetric(
+                    title: scope == .month ? "日均\(selectedType.title)" : "月均\(selectedType.title)",
+                    value: Formatters.currency(averageAmount),
+                    color: Color.primary
+                )
+            }
+
+            if totalAmount > 0 || previousPeriodTotal > 0 {
+                Divider().padding(.horizontal, 14)
+                comparisonRow
+                    .padding(.horizontal, 14)
+            }
         }
         .padding(.vertical, 14)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    @ViewBuilder
+    private var comparisonRow: some View {
+        let prevName = scope == .month ? "上月" : "去年"
+        let diff = totalAmount - previousPeriodTotal
+
+        if previousPeriodTotal <= 0 {
+            HStack(spacing: 6) {
+                Image(systemName: "chart.line.flattrend.xyaxis")
+                    .font(.caption)
+                    .foregroundStyle(Color.secondary)
+                Text("\(prevName)暂无\(selectedType.title)记录可供对比")
+                    .font(.caption)
+                    .foregroundStyle(Color.secondary)
+                Spacer()
+            }
+        } else {
+            let pct = (abs(diff) / previousPeriodTotal) * 100
+            let isUp = diff > 0.005
+            let isDown = diff < -0.005
+            let verb = selectedType == .expense ? (isUp ? "多花" : "少花") : (isUp ? "多收" : "少收")
+            let badgeColor: Color = {
+                if !isUp && !isDown { return Color.secondary }
+                if selectedType == .expense {
+                    return isDown ? Color.green : Color.red
+                } else {
+                    return isUp ? Color.green : Color.orange
+                }
+            }()
+
+            HStack(spacing: 6) {
+                Image(systemName: isUp ? "arrow.up.right" : (isDown ? "arrow.down.right" : "equal"))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(badgeColor)
+                if isUp || isDown {
+                    Text("较\(prevName)\(verb) \(Formatters.currency(abs(diff)))")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Color.primary)
+                        .monospacedDigit()
+                    Text(String(format: "%@%.1f%%", isUp ? "+" : "-", pct))
+                        .font(.caption2.weight(.semibold))
+                        .monospacedDigit()
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(badgeColor.opacity(0.14), in: Capsule())
+                        .foregroundStyle(badgeColor)
+                } else {
+                    Text("与\(prevName)持平")
+                        .font(.caption)
+                        .foregroundStyle(Color.secondary)
+                }
+                Spacer()
+            }
+        }
     }
 
     private func statMetric(title: String, value: String, color: Color) -> some View {
         VStack(spacing: 4) {
             Text(title)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.secondary)
             Text(value)
                 .font(.subheadline.weight(.bold))
                 .monospacedDigit()
@@ -269,7 +365,7 @@ struct StatisticsTabView: View {
                 VStack(spacing: 3) {
                     Text("总\(selectedType.title)")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondary)
                     Text(Formatters.currency(totalAmount))
                         .font(.headline.weight(.bold))
                         .monospacedDigit()
@@ -279,7 +375,6 @@ struct StatisticsTabView: View {
                 .frame(maxWidth: 110)
             }
 
-            // Clean grid legend
             let columns = [GridItem(.flexible()), GridItem(.flexible())]
             LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
                 ForEach(categoryStats.prefix(8)) { item in
@@ -289,12 +384,12 @@ struct StatisticsTabView: View {
                             .frame(width: 8, height: 8)
                         Text(item.category.name)
                             .font(.caption)
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(Color.primary)
                             .lineLimit(1)
                         Spacer()
                         Text(String(format: "%.1f%%", item.ratio * 100))
                             .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.secondary)
                     }
                 }
             }
@@ -313,7 +408,7 @@ struct StatisticsTabView: View {
                     x: .value("时间", point.index),
                     y: .value("金额", point.amount)
                 )
-                .foregroundStyle(selectedType == .expense ? Color.accentColor : Color.green)
+                .foregroundStyle(selectedType == .expense ? themeAccent : Color.green)
                 .cornerRadius(3)
             }
             .chartXAxis {
@@ -348,11 +443,19 @@ struct StatisticsTabView: View {
 
     private var rankingCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("分类排行")
-                .font(.headline)
+            HStack {
+                Text("分类排行")
+                    .font(.headline)
+                Spacer()
+                Text("点击查看明细")
+                    .font(.caption2)
+                    .foregroundStyle(Color.secondary)
+            }
 
             ForEach(categoryStats) { item in
-                VStack(spacing: 6) {
+                Button {
+                    drilldownCategory = item.category
+                } label: {
                     HStack(spacing: 10) {
                         ZStack {
                             Circle()
@@ -363,13 +466,14 @@ struct StatisticsTabView: View {
                                 .foregroundStyle(item.category.color)
                         }
 
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 6) {
                                 Text(item.category.name)
                                     .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(Color.primary)
                                 Text("\(item.count)笔")
                                     .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Color.secondary)
                             }
 
                             GeometryReader { geo in
@@ -389,11 +493,84 @@ struct StatisticsTabView: View {
                             Text(Formatters.currency(item.amount))
                                 .font(.subheadline.weight(.semibold))
                                 .monospacedDigit()
+                                .foregroundStyle(Color.primary)
                             Text(String(format: "%.1f%%", item.ratio * 100))
                                 .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.secondary)
                         }
+
+                        Image(systemName: "chevron.right")
+                            .font(.caption2)
+                            .foregroundStyle(Color.secondary)
                     }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(16)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private var topTransactionsCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("单笔大额 Top \(topTransactions.count)")
+                    .font(.headline)
+                Spacer()
+                Text(selectedType.title)
+                    .font(.caption2)
+                    .foregroundStyle(Color.secondary)
+            }
+
+            ForEach(Array(topTransactions.enumerated()), id: \.element.id) { idx, tx in
+                let cat = store.category(for: tx.categoryId, type: tx.type)
+                Button {
+                    editingTransaction = tx
+                } label: {
+                    HStack(spacing: 10) {
+                        Text("\(idx + 1)")
+                            .font(.caption.weight(.bold))
+                            .monospacedDigit()
+                            .frame(width: 20, height: 20)
+                            .background(
+                                idx < 3 ? themeAccent.opacity(0.16) : Color(.tertiarySystemFill),
+                                in: Circle()
+                            )
+                            .foregroundStyle(idx < 3 ? themeAccent : Color.secondary)
+
+                        ZStack {
+                            Circle()
+                                .fill(cat.color.opacity(0.14))
+                                .frame(width: 32, height: 32)
+                            Image(systemName: cat.icon)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(cat.color)
+                        }
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(tx.note.isEmpty ? cat.name : tx.note)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(Color.primary)
+                                .lineLimit(1)
+                            Text("\(cat.name) · \(Formatters.shortDateFormatter.string(from: tx.date))")
+                                .font(.caption2)
+                                .foregroundStyle(Color.secondary)
+                        }
+
+                        Spacer()
+
+                        Text(Formatters.currency(tx.amount))
+                            .font(.subheadline.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(tx.type == .expense ? Color.primary : Color.green)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if idx < topTransactions.count - 1 {
+                    Divider().padding(.leading, 62)
                 }
             }
         }
@@ -406,6 +583,116 @@ struct StatisticsTabView: View {
         if let updated = Calendar.current.date(byAdding: component, value: value, to: selectedDate) {
             withAnimation(.snappy) {
                 selectedDate = updated
+            }
+        }
+    }
+}
+
+// MARK: - Category Drill-Down Sheet
+
+struct CategoryDetailSheet: View {
+    @EnvironmentObject private var store: LedgerStore
+    @Environment(\.dismiss) private var dismiss
+
+    let category: Category
+    let periodTitle: String
+    let transactions: [Transaction]
+
+    @State private var editingTransaction: Transaction?
+
+    private var liveTransactions: [Transaction] {
+        let ids = Set(transactions.map { $0.id })
+        return store.transactions
+            .filter { ids.contains($0.id) && $0.categoryId == category.id }
+            .sorted { $0.date > $1.date }
+    }
+
+    private var total: Double {
+        liveTransactions.reduce(0) { $0 + $1.amount }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    HStack(spacing: 12) {
+                        ZStack {
+                            Circle()
+                                .fill(category.color.opacity(0.16))
+                                .frame(width: 44, height: 44)
+                            Image(systemName: category.icon)
+                                .font(.system(size: 19, weight: .semibold))
+                                .foregroundStyle(category.color)
+                        }
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(periodTitle) · \(category.name)")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(Color.secondary)
+                            Text(Formatters.currency(total))
+                                .font(.title2.weight(.bold))
+                                .monospacedDigit()
+                        }
+
+                        Spacer()
+
+                        Text("\(liveTransactions.count) 笔")
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(Color(.tertiarySystemFill), in: Capsule())
+                            .foregroundStyle(Color.secondary)
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                Section("账单明细") {
+                    if liveTransactions.isEmpty {
+                        Text("该分类下已无记录")
+                            .font(.subheadline)
+                            .foregroundStyle(Color.secondary)
+                    } else {
+                        ForEach(liveTransactions) { tx in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(tx.note.isEmpty ? category.name : tx.note)
+                                        .font(.body.weight(.medium))
+                                        .foregroundStyle(Color.primary)
+                                    Text("\(Formatters.shortDateFormatter.string(from: tx.date)) \(Formatters.timeFormatter.string(from: tx.date))")
+                                        .font(.caption)
+                                        .foregroundStyle(Color.secondary)
+                                }
+                                Spacer()
+                                Text(Formatters.signedCurrency(tx.amount, type: tx.type))
+                                    .font(.body.weight(.semibold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(tx.type == .expense ? Color.primary : Color.green)
+                            }
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                editingTransaction = tx
+                            }
+                            .swipeActions(edge: .trailing) {
+                                Button(role: .destructive) {
+                                    store.deleteTransaction(id: tx.id)
+                                } label: {
+                                    Label("删除", systemImage: "trash")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle(category.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+            .sheet(item: $editingTransaction) { tx in
+                AddTransactionSheet(editingTransaction: tx)
+                    .environmentObject(store)
             }
         }
     }
