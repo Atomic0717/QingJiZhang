@@ -140,7 +140,7 @@ struct SettingsTabView: View {
                     HStack {
                         Text("应用版本")
                         Spacer()
-                        Text("轻记账 v1.3.0")
+                        Text("轻记账 v1.3.1")
                             .foregroundStyle(Color.secondary)
                     }
                 }
