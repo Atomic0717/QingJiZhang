@@ -39,18 +39,27 @@ jobs:
         with:
           gradle-version: "8.7"
 
-      - name: 生成 Android 签名密钥
+      - name: 准备 Android 签名密钥（优先使用永久 Secret，支持无损覆盖升级）
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           cd Android/app
-          keytool -genkeypair -v \
-            -keystore release.jks \
-            -storepass qingjizhang123 \
-            -keypass qingjizhang123 \
-            -alias qingjizhang \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=QingJiZhang, OU=Personal, O=Atomic0717, L=CN, S=CN, C=CN"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > release.jks
+            keytool -list -keystore release.jks -storepass qingjizhang123 >/dev/null
+            echo "✅ 已启用永久固定签名密钥（ANDROID_KEYSTORE_BASE64），支持后续无损覆盖安装升级"
+          else
+            echo "⚠️ 未检测到 ANDROID_KEYSTORE_BASE64 Secret，回退为临时密钥签名"
+            keytool -genkeypair -v \
+              -keystore release.jks \
+              -storepass qingjizhang123 \
+              -keypass qingjizhang123 \
+              -alias qingjizhang \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=QingJiZhang, OU=Personal, O=Atomic0717, L=CN, S=CN, C=CN"
+          fi
 
       - name: 编译签名 Release APK
         working-directory: Android
@@ -136,8 +145,8 @@ jobs:
   publish-release:
     name: 发布双端安装包到 GitHub Releases
     runs-on: ubuntu-latest
+    # 必须 iOS 与 Android 双端全部编译成功才一起发布，不做单端抢跑容错
     needs: [build-android, build-ios]
-    if: always() && (needs.build-android.result == 'success' || needs.build-ios.result == 'success')
 
     steps:
       - name: 检出代码
@@ -168,11 +177,16 @@ jobs:
             - **iOS 版 (`QingJiZhang-v${{ steps.version.outputs.app_version }}.ipa`)**：支持 **iOS 16+**，兼容 **巨魔（TrollStore）永久安装** 及高版本 iOS **侧载安装**（SideStore / AltStore / Sideloadly），覆盖安装无损保留数据。
             - **Android 版 (`QingJiZhang-v${{ steps.version.outputs.app_version }}.apk`)**：支持 **Android 8.0+**，纯原生 Kotlin + Jetpack Compose 打造，直接安装即可使用、永不掉签。
 
-            ### v${{ steps.version.outputs.app_version }} 更新亮点
-            - **正式新增原生 Android 客户端（`.apk`）**：
-              - 完整同步 iOS v1.3 全部核心功能：明细与日历热力图、小眼睛隐私开关、自带加减计算器键盘、高频备注点选、默认 3 账户资产管理与转账、统计（图表｜分类）、周期固定账单、6 套主题色与浅深色模式
-              - 支持「剪贴板一键识别支付文字」快速填单校对
-              - **iOS 与 Android 数据 100% 互通**：采用统一 JSON v4 备份格式与 ISO-8601 时间标准，iPhone 和安卓手机导出的备份文件可直接互相导入合并
-            - **云端双端自动构建**：GitHub Actions 并行编译 `.ipa` 与 `.apk`，自动带版本号独立归档至 Releases
+            ### v${{ steps.version.outputs.app_version }} 更新亮点（iOS + Android 双端同步）
+            - **退款 / 报销冲抵**：任意支出账单支持全额或部分退款/报销，自动加回对应账户余额，统计/预算/日历全部按净支出计算，不再虚增收支
+            - **跨月全局搜索 & 多条件筛选**：明细页支持切换「仅本月 / 全部时间」，按收支类型、分类、资金账户与 `#标签` 组合筛选并实时汇总总笔数与金额
+            - **轻量 `#标签` 系统**：记账可选打标签（如 `#云南游` `#装修`），统计页在有标签数据时自动展示「#标签 花销汇总」并支持点击下钻
+            - **年度统计总览升级**：统计页「按年」模式新增全年收支总览卡片（全年支出 / 全年收入 / 全年净结余与结余率）+ 12 个月趋势柱状图与年度 Top 5
+            - **账单「再记一笔」**：iOS 右滑/长按、Android 长按账单即可一键复用金额、分类、账户、备注和标签，0.5 秒完成复购记账
+            - **微信 / 支付宝官方账单导入**：支持微信新版 `.xlsx` / `.csv` 与支付宝 `.csv`（自动兼容 GBK 编码），自动按订单号去重、按商户智能归类、默认不改动已校准账户余额
+            - **账单附带小票 / 凭证图**：支持相册选图并自动本地压缩留存，明细可全屏查看大图，删账单自动清理本地图片
+            - **内置「使用提示」说明书**：设置页新增仿 Apple「提示」风格图文指南，7 组精选技巧 3 分钟上手全部隐藏功能
+            - **Android 永久固定签名支持**：支持通过 GitHub Secret 配置永久签名密钥，后续安卓版升级可直接覆盖安装、无损保留全部数据
+            - **双端严格同步发版 & JSON v5 互通**：iOS 与 Android 全部编译成功才统一发布 Release，旧版 JSON v1–v4 备份 100% 无损兼容
           files: release-assets/*
           make_latest: true
