@@ -68,6 +68,24 @@ struct SettingsTabView: View {
                     } label: {
                         Label("快捷指令自动化", systemImage: "bolt.circle")
                     }
+
+                    NavigationLink {
+                        TipsGuideView()
+                    } label: {
+                        HStack {
+                            Label {
+                                Text("使用提示")
+                                    .foregroundStyle(Color.primary)
+                            } icon: {
+                                Image(systemName: "lightbulb.fill")
+                                    .foregroundStyle(Color(hex: "F59E0B"))
+                            }
+                            Spacer()
+                            Text("功能说明书")
+                                .font(.subheadline)
+                                .foregroundStyle(Color.secondary)
+                        }
+                    }
                 }
 
                 // Unified Data & Backup Entry
@@ -140,7 +158,7 @@ struct SettingsTabView: View {
                     HStack {
                         Text("应用版本")
                         Spacer()
-                        Text("轻记账 v1.3.1")
+                        Text("轻记账 v1.4.0")
                             .foregroundStyle(Color.secondary)
                     }
                 }
@@ -166,6 +184,7 @@ struct DataBackupView: View {
     enum ImporterMode {
         case syncFolder
         case jsonFile
+        case externalBill
     }
 
     @State private var showExporter = false
@@ -179,6 +198,7 @@ struct DataBackupView: View {
     @State private var pendingImportData: Data?
     @State private var pendingImportFromCloud = false
     @State private var showImportModeDialog = false
+    @State private var billImportPreview: BillImportPreview?
 
     @State private var showClearConfirm = false
     @State private var alertTitle = ""
@@ -305,6 +325,20 @@ struct DataBackupView: View {
                 Text("在系统「文件」里选择「iCloud 云盘」下的任意文件夹（如新建「轻记账」文件夹）绑定一次即可。无需付费开发者权限，巨魔与 SideStore 均可一键静默备份，多台设备绑定同一文件夹即可跨机同步。")
             }
 
+            // Third-Party Bill Import (WeChat / Alipay)
+            Section {
+                Button {
+                    importerMode = .externalBill
+                    showImporter = true
+                } label: {
+                    Label("导入微信 / 支付宝官方账单", systemImage: "tray.and.arrow.down")
+                }
+            } header: {
+                Text("微信 / 支付宝账单导入")
+            } footer: {
+                Text("支持微信新版 .xlsx / .csv 与支付宝 .csv（自动兼容 GBK 编码）。自动按订单号防重、按商户智能分类，导入前可预览确认。")
+            }
+
             // Manual Export & Import
             Section {
                 Button {
@@ -390,7 +424,7 @@ struct DataBackupView: View {
         }
         .fileImporter(
             isPresented: $showImporter,
-            allowedContentTypes: importerMode == .syncFolder ? [.folder] : [.json],
+            allowedContentTypes: allowedImporterTypes,
             allowsMultipleSelection: false
         ) { result in
             switch result {
@@ -402,6 +436,24 @@ struct DataBackupView: View {
                         showInfoAlert(title: "绑定成功", message: "已绑定文件夹「\(name)」，现在可以一键静默备份到 iCloud 云盘了。")
                     } catch {
                         showInfoAlert(title: "绑定失败", message: error.localizedDescription)
+                    }
+                } else if importerMode == .externalBill {
+                    let accessed = url.startAccessingSecurityScopedResource()
+                    defer {
+                        if accessed { url.stopAccessingSecurityScopedResource() }
+                    }
+                    do {
+                        let data = try Data(contentsOf: url)
+                        let preview = try BillImporter.parse(
+                            data: data,
+                            filename: url.lastPathComponent,
+                            categories: store.categories,
+                            accounts: store.accounts,
+                            existingTransactions: store.transactions
+                        )
+                        billImportPreview = preview
+                    } catch {
+                        showInfoAlert(title: "解析失败", message: error.localizedDescription)
                     }
                 } else {
                     let accessed = url.startAccessingSecurityScopedResource()
@@ -419,6 +471,12 @@ struct DataBackupView: View {
             case .failure(let error):
                 showInfoAlert(title: "选择失败", message: error.localizedDescription)
             }
+        }
+        .sheet(item: $billImportPreview) { preview in
+            BillImportPreviewSheet(preview: preview) { count in
+                showInfoAlert(title: "导入完成", message: "已成功导入 \(count) 笔\(preview.source.rawValue)记录。")
+            }
+            .environmentObject(store)
         }
         .confirmationDialog("选择恢复方式", isPresented: $showImportModeDialog, titleVisibility: .visible) {
             Button("合并导入（保留现有记录）") {
@@ -446,6 +504,17 @@ struct DataBackupView: View {
             Button("好", role: .cancel) {}
         } message: {
             Text(alertMessage)
+        }
+    }
+
+    private var allowedImporterTypes: [UTType] {
+        switch importerMode {
+        case .syncFolder:
+            return [.folder]
+        case .jsonFile:
+            return [.json]
+        case .externalBill:
+            return [.commaSeparatedText, .plainText, .data, .item]
         }
     }
 
@@ -499,6 +568,127 @@ struct DataBackupView: View {
         alertTitle = title
         alertMessage = message
         showAlert = true
+    }
+}
+
+// MARK: - WeChat / Alipay Bill Import Preview Sheet
+
+struct BillImportPreviewSheet: View {
+    @EnvironmentObject private var store: LedgerStore
+    @Environment(\.dismiss) private var dismiss
+
+    let preview: BillImportPreview
+    let onCompleted: (Int) -> Void
+
+    @State private var syncBalances = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("识别汇总") {
+                    HStack {
+                        Text("账单来源")
+                        Spacer()
+                        Text(preview.source.rawValue)
+                            .foregroundStyle(Color.secondary)
+                    }
+                    HStack {
+                        Text("待导入新账单")
+                        Spacer()
+                        Text("\(preview.newTransactions.count) 笔")
+                            .fontWeight(.semibold)
+                            .monospacedDigit()
+                    }
+                    if preview.duplicateCount > 0 {
+                        HStack {
+                            Text("已自动跳过重复")
+                            Spacer()
+                            Text("\(preview.duplicateCount) 笔")
+                                .foregroundStyle(Color.orange)
+                                .monospacedDigit()
+                        }
+                    }
+                    if preview.skippedCount > 0 {
+                        HStack {
+                            Text("已忽略不计收支/失败单")
+                            Spacer()
+                            Text("\(preview.skippedCount) 笔")
+                                .foregroundStyle(Color.secondary)
+                                .monospacedDigit()
+                        }
+                    }
+                    HStack {
+                        Text("本次支出合计")
+                        Spacer()
+                        Text(Formatters.currency(preview.totalExpense))
+                            .monospacedDigit()
+                    }
+                    HStack {
+                        Text("本次收入合计")
+                        Spacer()
+                        Text(Formatters.currency(preview.totalIncome))
+                            .foregroundStyle(Color.green)
+                            .monospacedDigit()
+                    }
+                }
+
+                Section {
+                    Toggle("同步变动对应账户余额", isOn: $syncBalances)
+                } footer: {
+                    Text("默认关闭：导入历史账单时不会打乱你当前已校准好的微信/支付宝余额；若希望按导入账单增减余额，可手动开启。")
+                }
+
+                if !preview.newTransactions.isEmpty {
+                    Section("前 \(min(10, preview.newTransactions.count)) 笔预览") {
+                        ForEach(preview.newTransactions.prefix(10)) { tx in
+                            let cat = store.category(for: tx.categoryId, type: tx.type)
+                            HStack(spacing: 10) {
+                                ZStack {
+                                    Circle()
+                                        .fill(cat.color.opacity(0.14))
+                                        .frame(width: 32, height: 32)
+                                    Image(systemName: cat.icon)
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(cat.color)
+                                }
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(tx.note.isEmpty ? cat.name : tx.note)
+                                        .font(.subheadline.weight(.medium))
+                                        .lineLimit(1)
+                                    Text("\(cat.name) · \(Formatters.fullDateFormatter.string(from: tx.date))")
+                                        .font(.caption2)
+                                        .foregroundStyle(Color.secondary)
+                                }
+                                Spacer()
+                                Text(Formatters.signedCurrency(tx.amount, type: tx.type))
+                                    .font(.subheadline.weight(.semibold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(tx.type == .expense ? Color.primary : Color.green)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("导入确认")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("确认导入") {
+                        let count = store.importExternalTransactions(
+                            preview.newTransactions,
+                            syncAccountBalances: syncBalances
+                        )
+                        dismiss()
+                        onCompleted(count)
+                    }
+                    .fontWeight(.semibold)
+                    .disabled(preview.newTransactions.isEmpty)
+                }
+            }
+        }
     }
 }
 

@@ -206,7 +206,44 @@ data class Transaction(
     val categoryId: String,
     val accountId: String? = null,
     val note: String = "",
-    val dateMillis: Long = System.currentTimeMillis()
+    val dateMillis: Long = System.currentTimeMillis(),
+    val refundedAmount: Double = 0.0,
+    val refundAccountId: String? = null,
+    val tags: List<String> = emptyList(),
+    val receiptImageName: String? = null,
+    val externalOrderId: String? = null
+) {
+    val effectiveRefunded: Double
+        get() = if (type == TransactionType.EXPENSE) refundedAmount.coerceIn(0.0, amount) else 0.0
+
+    val netAmount: Double
+        get() = roundMoney((amount - effectiveRefunded).coerceAtLeast(0.0))
+
+    val hasRefund: Boolean
+        get() = effectiveRefunded > 0.001
+
+    val isFullyRefunded: Boolean
+        get() = type == TransactionType.EXPENSE && effectiveRefunded >= amount - 0.001 && amount > 0.0
+
+    companion object {
+        fun normalizeTags(raw: List<String>): List<String> {
+            val seen = LinkedHashSet<String>()
+            for (item in raw) {
+                var clean = item.trim()
+                while (clean.startsWith("#")) clean = clean.removePrefix("#").trim()
+                if (clean.length > 16) clean = clean.take(16)
+                if (clean.isNotEmpty()) seen.add(clean)
+            }
+            return seen.toList()
+        }
+    }
+}
+
+data class TagStat(
+    val tag: String,
+    val expense: Double,
+    val income: Double,
+    val count: Int
 )
 
 data class RecurringRule(

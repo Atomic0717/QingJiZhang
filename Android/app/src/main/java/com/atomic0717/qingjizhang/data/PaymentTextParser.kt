@@ -123,7 +123,7 @@ object PaymentTextParser {
         return lines.firstOrNull { valid(it) }?.take(22).orEmpty()
     }
 
-    private fun matchAccount(fullText: String, accounts: List<AssetAccount>): String? {
+    fun matchAccount(fullText: String, accounts: List<AssetAccount>): String? {
         val lower = fullText.lowercase()
         accounts.firstOrNull { it.name.length >= 2 && lower.contains(it.name.lowercase()) }?.let { return it.id }
         if (lower.contains("微信") || lower.contains("零钱")) {
@@ -138,7 +138,7 @@ object PaymentTextParser {
         return null
     }
 
-    private fun matchCategory(merchant: String, fullText: String, type: TransactionType, categories: List<Category>): String {
+    fun matchCategory(merchant: String, fullText: String, type: TransactionType, categories: List<Category>): String {
         val combined = "$merchant $fullText".lowercase()
         val typed = categories.filter { it.type == type }
         typed.firstOrNull { it.isCustom && it.name.isNotEmpty() && combined.contains(it.name.lowercase()) }?.let { return it.id }

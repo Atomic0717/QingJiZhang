@@ -37,6 +37,7 @@ struct StatisticsTabView: View {
     @State private var selectedType: TransactionType = .expense
     @State private var selectedDate: Date = Date()
     @State private var drilldownCategory: Category?
+    @State private var drilldownTag: String?
     @State private var editingTransaction: Transaction?
     @State private var showAddCategorySheet: Bool = false
     @State private var isReorderingCategories: Bool = false
@@ -46,8 +47,30 @@ struct StatisticsTabView: View {
         (ThemeColorOption(rawValue: themeColorRaw) ?? .blue).color
     }
 
+    private var allPeriodTransactions: [Transaction] {
+        switch scope {
+        case .month:
+            return store.transactions(inMonth: selectedDate)
+        case .year:
+            let year = Calendar.current.component(.year, from: selectedDate)
+            return store.transactions(inYear: year)
+        }
+    }
+
     private var scopedTransactions: [Transaction] {
-        transactionsFor(date: selectedDate, scope: scope, type: selectedType)
+        allPeriodTransactions.filter { $0.type == selectedType }
+    }
+
+    private var periodTotalExpense: Double {
+        store.total(for: .expense, in: allPeriodTransactions)
+    }
+
+    private var periodTotalIncome: Double {
+        store.total(for: .income, in: allPeriodTransactions)
+    }
+
+    private var periodTagStats: [LedgerStore.TagStat] {
+        store.tagStats(in: allPeriodTransactions)
     }
 
     private var previousPeriodTotal: Double {
@@ -55,7 +78,7 @@ struct StatisticsTabView: View {
         let component: Calendar.Component = (scope == .month) ? .month : .year
         guard let prevDate = cal.date(byAdding: component, value: -1, to: selectedDate) else { return 0 }
         return transactionsFor(date: prevDate, scope: scope, type: selectedType)
-            .reduce(0) { $0 + $1.amount }
+            .reduce(0) { $0 + $1.netAmount }
     }
 
     private func transactionsFor(date: Date, scope: PeriodScope, type: TransactionType) -> [Transaction] {
@@ -71,11 +94,11 @@ struct StatisticsTabView: View {
     }
 
     private var totalAmount: Double {
-        scopedTransactions.reduce(0) { $0 + $1.amount }
+        scopedTransactions.reduce(0) { $0 + $1.netAmount }
     }
 
     private var topTransactions: [Transaction] {
-        Array(scopedTransactions.sorted { $0.amount > $1.amount }.prefix(5))
+        Array(scopedTransactions.filter { $0.netAmount > 0 }.sorted { $0.netAmount > $1.netAmount }.prefix(5))
     }
 
     private var averageAmount: Double {
@@ -101,8 +124,9 @@ struct StatisticsTabView: View {
     private var categoryStats: [CategoryStat] {
         guard totalAmount > 0 else { return [] }
         let grouped = Dictionary(grouping: scopedTransactions) { $0.categoryId }
-        return grouped.map { catId, items in
-            let sum = items.reduce(0) { $0 + $1.amount }
+        return grouped.compactMap { catId, items in
+            let sum = items.reduce(0) { $0 + $1.netAmount }
+            guard sum > 0 else { return nil }
             let cat = store.category(for: catId, type: selectedType)
             return CategoryStat(
                 category: cat,
@@ -123,7 +147,7 @@ struct StatisticsTabView: View {
             for tx in scopedTransactions {
                 let d = cal.component(.day, from: tx.date)
                 if d >= 1 && d <= dayCount {
-                    totals[d] += tx.amount
+                    totals[d] += tx.netAmount
                 }
             }
             return (1...dayCount).map { day in
@@ -134,7 +158,7 @@ struct StatisticsTabView: View {
             for tx in scopedTransactions {
                 let m = cal.component(.month, from: tx.date)
                 if m >= 1 && m <= 12 {
-                    totals[m] += tx.amount
+                    totals[m] += tx.netAmount
                 }
             }
             return (1...12).map { month in
@@ -216,6 +240,19 @@ struct StatisticsTabView: View {
                 )
                 .environmentObject(store)
             }
+            .sheet(isPresented: Binding(
+                get: { drilldownTag != nil },
+                set: { if !$0 { drilldownTag = nil } }
+            )) {
+                if let tag = drilldownTag {
+                    TagTransactionsSheet(
+                        tag: tag,
+                        periodTitle: periodTitle,
+                        transactions: allPeriodTransactions.filter { $0.tags.contains(tag) }
+                    )
+                    .environmentObject(store)
+                }
+            }
             .sheet(item: $editingTransaction) { tx in
                 AddTransactionSheet(editingTransaction: tx)
                     .environmentObject(store)
@@ -227,6 +264,11 @@ struct StatisticsTabView: View {
         ScrollView {
             VStack(spacing: 16) {
                 controlsCard
+
+                if scope == .year && !allPeriodTransactions.isEmpty {
+                    yearlyBalanceCard
+                }
+
                 overviewCard
 
                 if scopedTransactions.isEmpty {
@@ -240,13 +282,111 @@ struct StatisticsTabView: View {
                     donutChartCard
                     trendChartCard
                     rankingCard
-                    topTransactionsCard
+                    if !topTransactions.isEmpty {
+                        topTransactionsCard
+                    }
+                }
+
+                if !periodTagStats.isEmpty {
+                    tagSummaryCard
                 }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
         .background(Color(.systemGroupedBackground))
+    }
+
+    private var yearlyBalanceCard: some View {
+        let netBalance = periodTotalIncome - periodTotalExpense
+        let savingsRate = periodTotalIncome > 0 ? max(0, (netBalance / periodTotalIncome) * 100) : nil
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("\(periodTitle)收支总览")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.primary)
+                Spacer()
+                if let rate = savingsRate, netBalance > 0 {
+                    Text(String(format: "结余率 %.1f%%", rate))
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.green.opacity(0.14), in: Capsule())
+                        .foregroundStyle(Color.green)
+                }
+            }
+
+            HStack(spacing: 0) {
+                statMetric(title: "全年支出", value: Formatters.currency(periodTotalExpense), color: Color.primary)
+                Divider().frame(height: 34)
+                statMetric(title: "全年收入", value: Formatters.currency(periodTotalIncome), color: Color.green)
+                Divider().frame(height: 34)
+                statMetric(title: "全年净结余", value: Formatters.currency(netBalance), color: netBalance >= 0 ? themeAccent : Color.red)
+            }
+        }
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private var tagSummaryCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("#标签 花销汇总")
+                    .font(.headline)
+                Spacer()
+                Text("点击查明细")
+                    .font(.caption2)
+                    .foregroundStyle(Color.secondary)
+            }
+
+            ForEach(Array(periodTagStats.enumerated()), id: \.element.id) { idx, item in
+                Button {
+                    drilldownTag = item.tag
+                } label: {
+                    HStack(spacing: 10) {
+                        Text("#\(item.tag)")
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(themeAccent.opacity(0.13), in: Capsule())
+                            .foregroundStyle(themeAccent)
+
+                        Text("\(item.count) 笔")
+                            .font(.caption)
+                            .foregroundStyle(Color.secondary)
+
+                        Spacer()
+
+                        VStack(alignment: .trailing, spacing: 2) {
+                            if item.expense > 0 {
+                                Text("支 \(Formatters.currency(item.expense))")
+                                    .font(.subheadline.weight(.semibold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(Color.primary)
+                            }
+                            if item.income > 0 {
+                                Text("收 \(Formatters.currency(item.income))")
+                                    .font(.caption.weight(.medium))
+                                    .monospacedDigit()
+                                    .foregroundStyle(Color.green)
+                            }
+                        }
+
+                        Image(systemName: "chevron.right")
+                            .font(.caption2)
+                            .foregroundStyle(Color.secondary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if idx < periodTagStats.count - 1 {
+                    Divider()
+                }
+            }
+        }
+        .padding(16)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     // MARK: - Cards
@@ -607,7 +747,7 @@ struct StatisticsTabView: View {
 
                         Spacer()
 
-                        Text(Formatters.currency(tx.amount))
+                        Text(Formatters.currency(tx.netAmount))
                             .font(.subheadline.weight(.semibold))
                             .monospacedDigit()
                             .foregroundStyle(tx.type == .expense ? Color.primary : Color.green)
@@ -655,7 +795,7 @@ struct CategoryDetailSheet: View {
     }
 
     private var total: Double {
-        liveTransactions.reduce(0) { $0 + $1.amount }
+        liveTransactions.reduce(0) { $0 + $1.netAmount }
     }
 
     var body: some View {
@@ -710,7 +850,7 @@ struct CategoryDetailSheet: View {
                                         .foregroundStyle(Color.secondary)
                                 }
                                 Spacer()
-                                Text(Formatters.signedCurrency(tx.amount, type: tx.type))
+                                Text(Formatters.signedCurrency(tx.netAmount, type: tx.type))
                                     .font(.body.weight(.semibold))
                                     .monospacedDigit()
                                     .foregroundStyle(tx.type == .expense ? Color.primary : Color.green)
@@ -731,6 +871,111 @@ struct CategoryDetailSheet: View {
                 }
             }
             .navigationTitle(category.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+            .sheet(item: $editingTransaction) { tx in
+                AddTransactionSheet(editingTransaction: tx)
+                    .environmentObject(store)
+            }
+        }
+    }
+}
+
+// MARK: - Tag Drill-Down Sheet
+
+struct TagTransactionsSheet: View {
+    @EnvironmentObject private var store: LedgerStore
+    @Environment(\.dismiss) private var dismiss
+
+    let tag: String
+    let periodTitle: String
+    let transactions: [Transaction]
+
+    @State private var editingTransaction: Transaction?
+
+    private var liveTransactions: [Transaction] {
+        let ids = Set(transactions.map { $0.id })
+        return store.transactions
+            .filter { ids.contains($0.id) && $0.tags.contains(tag) }
+            .sorted { $0.date > $1.date }
+    }
+
+    private var totalExpense: Double {
+        store.total(for: .expense, in: liveTransactions)
+    }
+
+    private var totalIncome: Double {
+        store.total(for: .income, in: liveTransactions)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("\(periodTitle) · #\(tag)")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(Color.secondary)
+                            HStack(spacing: 12) {
+                                Text("支 \(Formatters.currency(totalExpense))")
+                                    .font(.title3.weight(.bold))
+                                    .monospacedDigit()
+                                if totalIncome > 0 {
+                                    Text("收 \(Formatters.currency(totalIncome))")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(Color.green)
+                                        .monospacedDigit()
+                                }
+                            }
+                        }
+                        Spacer()
+                        Text("\(liveTransactions.count) 笔")
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(Color(.tertiarySystemFill), in: Capsule())
+                            .foregroundStyle(Color.secondary)
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                Section("标签账单明细") {
+                    ForEach(liveTransactions) { tx in
+                        let cat = store.category(for: tx.categoryId, type: tx.type)
+                        HStack(spacing: 10) {
+                            ZStack {
+                                Circle()
+                                    .fill(cat.color.opacity(0.14))
+                                    .frame(width: 34, height: 34)
+                                Image(systemName: cat.icon)
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(cat.color)
+                            }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(tx.note.isEmpty ? cat.name : tx.note)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(Color.primary)
+                                Text("\(cat.name) · \(Formatters.shortDateFormatter.string(from: tx.date))")
+                                    .font(.caption2)
+                                    .foregroundStyle(Color.secondary)
+                            }
+                            Spacer()
+                            Text(Formatters.signedCurrency(tx.netAmount, type: tx.type))
+                                .font(.subheadline.weight(.semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(tx.type == .expense ? Color.primary : Color.green)
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture { editingTransaction = tx }
+                    }
+                }
+            }
+            .navigationTitle("#\(tag)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

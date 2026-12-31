@@ -29,9 +29,11 @@ import com.atomic0717.qingjizhang.data.*
 fun SettingsScreen(
     repo: LedgerRepository,
     onOpenBudgetEditor: () -> Unit,
+    onOpenTipsGuide: () -> Unit,
     onExportCsv: () -> Unit,
     onExportJson: () -> Unit,
-    onImportJson: () -> Unit
+    onImportJson: () -> Unit,
+    onImportExternalBill: () -> Unit
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val needsBackup = repo.needsBackupReminder()
@@ -76,6 +78,14 @@ fun SettingsScreen(
                             title = "周期固定账单",
                             trailing = if (activeRules > 0) "$activeRules 条生效" else "未添加",
                             onClick = { showRecurringDialog = true }
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(start = 52.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        SettingsRow(
+                            icon = Icons.Rounded.Lightbulb,
+                            iconTint = Color(0xFFF59E0B),
+                            title = "使用提示",
+                            trailing = "功能说明书",
+                            onClick = onOpenTipsGuide
                         )
                     }
                 }
@@ -169,7 +179,7 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text("应用版本", fontSize = 15.sp)
-                            Text("轻记账 v1.3.1 (Android)", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("轻记账 v1.4.0 (Android)", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         HorizontalDivider(modifier = Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
                         Row(
@@ -177,7 +187,7 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text("跨平台数据互通", fontSize = 14.sp)
-                            Text("兼容 iOS JSON v4", fontSize = 12.sp, color = PositiveGreen)
+                            Text("兼容 iOS JSON v5", fontSize = 12.sp, color = PositiveGreen)
                         }
                     }
                 }
@@ -200,6 +210,10 @@ fun SettingsScreen(
             onImportJson = {
                 showDataBackupDialog = false
                 onImportJson()
+            },
+            onImportExternalBill = {
+                showDataBackupDialog = false
+                onImportExternalBill()
             }
         )
     }
@@ -299,7 +313,8 @@ private fun DataBackupDialog(
     onDismiss: () -> Unit,
     onExportCsv: () -> Unit,
     onExportJson: () -> Unit,
-    onImportJson: () -> Unit
+    onImportJson: () -> Unit,
+    onImportExternalBill: () -> Unit
 ) {
     var showClearConfirm by remember { mutableStateOf(false) }
     val lastText = repo.lastBackupMillis?.let {
@@ -316,7 +331,10 @@ private fun DataBackupDialog(
                 Text("上次备份：$lastText", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("导出的 JSON 备份文件与 iOS 版轻记账完全互通，可直接互相导入合并。", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-                Button(onClick = onExportJson, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = onImportExternalBill, modifier = Modifier.fillMaxWidth()) {
+                    Text("导入微信 / 支付宝官方账单（.xlsx/.csv）", fontSize = 12.sp)
+                }
+                OutlinedButton(onClick = onExportJson, modifier = Modifier.fillMaxWidth()) {
                     Text("导出 JSON 完整备份（iOS/安卓互通）", fontSize = 13.sp)
                 }
                 OutlinedButton(onClick = onImportJson, modifier = Modifier.fillMaxWidth()) {

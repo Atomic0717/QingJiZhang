@@ -248,6 +248,11 @@ struct Transaction: Identifiable, Codable, Hashable {
     var accountId: String?
     var note: String
     var date: Date
+    var refundedAmount: Double
+    var refundAccountId: String?
+    var tags: [String]
+    var receiptImageName: String?
+    var externalOrderId: String?
 
     init(
         id: UUID = UUID(),
@@ -256,30 +261,134 @@ struct Transaction: Identifiable, Codable, Hashable {
         categoryId: String,
         accountId: String? = nil,
         note: String = "",
-        date: Date = Date()
+        date: Date = Date(),
+        refundedAmount: Double = 0,
+        refundAccountId: String? = nil,
+        tags: [String] = [],
+        receiptImageName: String? = nil,
+        externalOrderId: String? = nil
     ) {
         self.id = id
-        self.amount = amount
+        self.amount = (max(0, amount) * 100).rounded() / 100
         self.type = type
         self.categoryId = categoryId
         self.accountId = accountId
         self.note = note
         self.date = date
+        self.refundedAmount = type == .expense ? min(self.amount, (max(0, refundedAmount) * 100).rounded() / 100) : 0
+        self.refundAccountId = self.refundedAmount > 0 ? refundAccountId : nil
+        self.tags = Transaction.normalizeTags(tags)
+        self.receiptImageName = receiptImageName
+        self.externalOrderId = externalOrderId
     }
 
     enum CodingKeys: String, CodingKey {
         case id, amount, type, categoryId, accountId, note, date
+        case refundedAmount, refundAccountId, tags, receiptImageName, externalOrderId
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.id = try container.decode(UUID.self, forKey: .id)
-        self.amount = try container.decode(Double.self, forKey: .amount)
+        let rawAmount = try container.decode(Double.self, forKey: .amount)
+        self.amount = (max(0, rawAmount) * 100).rounded() / 100
         self.type = try container.decode(TransactionType.self, forKey: .type)
         self.categoryId = try container.decode(String.self, forKey: .categoryId)
         self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
         self.note = try container.decodeIfPresent(String.self, forKey: .note) ?? ""
         self.date = try container.decode(Date.self, forKey: .date)
+        let rawRefund = try container.decodeIfPresent(Double.self, forKey: .refundedAmount) ?? 0
+        self.refundedAmount = self.type == .expense ? min(self.amount, (max(0, rawRefund) * 100).rounded() / 100) : 0
+        self.refundAccountId = try container.decodeIfPresent(String.self, forKey: .refundAccountId)
+        let rawTags = try container.decodeIfPresent([String].self, forKey: .tags) ?? []
+        self.tags = Transaction.normalizeTags(rawTags)
+        self.receiptImageName = try container.decodeIfPresent(String.self, forKey: .receiptImageName)
+        self.externalOrderId = try container.decodeIfPresent(String.self, forKey: .externalOrderId)
+    }
+
+    var effectiveRefunded: Double {
+        type == .expense ? min(max(0, refundedAmount), amount) : 0
+    }
+
+    var netAmount: Double {
+        max(0, ((amount - effectiveRefunded) * 100).rounded() / 100)
+    }
+
+    var hasRefund: Bool {
+        effectiveRefunded > 0.001
+    }
+
+    var isFullyRefunded: Bool {
+        type == .expense && effectiveRefunded >= amount - 0.001 && amount > 0
+    }
+
+    static func normalizeTags(_ raw: [String]) -> [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        for item in raw {
+            var clean = item.trimmingCharacters(in: .whitespacesAndNewlines)
+            while clean.hasPrefix("#") {
+                clean.removeFirst()
+            }
+            clean = clean.trimmingCharacters(in: .whitespacesAndNewlines)
+            if clean.count > 16 {
+                clean = String(clean.prefix(16))
+            }
+            guard !clean.isEmpty, !seen.contains(clean) else { continue }
+            seen.insert(clean)
+            result.append(clean)
+        }
+        return result
+    }
+}
+
+enum ReceiptImageStore {
+    static var directoryURL: URL {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+        let dir = docs.appendingPathComponent("receipts", isDirectory: true)
+        if !FileManager.default.fileExists(atPath: dir.path) {
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        return dir
+    }
+
+    static func saveCompressed(imageData: Data) -> String? {
+        guard let image = UIImage(data: imageData) else { return nil }
+        let maxDim: CGFloat = 1200
+        let size = image.size
+        let targetImage: UIImage
+        if max(size.width, size.height) > maxDim, size.width > 0, size.height > 0 {
+            let scale = maxDim / max(size.width, size.height)
+            let newSize = CGSize(width: size.width * scale, height: size.height * scale)
+            let renderer = UIGraphicsImageRenderer(size: newSize)
+            targetImage = renderer.image { _ in
+                image.draw(in: CGRect(origin: .zero, size: newSize))
+            }
+        } else {
+            targetImage = image
+        }
+        guard let jpeg = targetImage.jpegData(compressionQuality: 0.68) else { return nil }
+        let filename = "\(UUID().uuidString).jpg"
+        let url = directoryURL.appendingPathComponent(filename)
+        do {
+            try jpeg.write(to: url, options: [.atomic])
+            return filename
+        } catch {
+            return nil
+        }
+    }
+
+    static func loadImage(named filename: String?) -> UIImage? {
+        guard let filename, !filename.isEmpty else { return nil }
+        let url = directoryURL.appendingPathComponent(filename)
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return UIImage(contentsOfFile: url.path)
+    }
+
+    static func deleteImage(named filename: String?) {
+        guard let filename, !filename.isEmpty else { return }
+        let url = directoryURL.appendingPathComponent(filename)
+        try? FileManager.default.removeItem(at: url)
     }
 }
 
@@ -377,7 +486,7 @@ struct BackupPayload: Codable {
     var lastBackupDate: Date?
 
     init(
-        version: Int = 4,
+        version: Int = 5,
         exportedAt: Date = Date(),
         monthlyBudget: Double = 0,
         categories: [Category] = Category.allDefaults,

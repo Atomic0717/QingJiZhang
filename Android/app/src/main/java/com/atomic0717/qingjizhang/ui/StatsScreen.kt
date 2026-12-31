@@ -48,6 +48,7 @@ fun StatsScreen(
     var selectedType by remember { mutableStateOf(TransactionType.EXPENSE) }
     var selectedMonth by remember { mutableStateOf(YearMonth.now()) }
     var drilldownCategory by remember { mutableStateOf<Category?>(null) }
+    var drilldownTag by remember { mutableStateOf<String?>(null) }
 
     // Categories state
     var catType by remember { mutableStateOf(TransactionType.EXPENSE) }
@@ -116,6 +117,7 @@ fun StatsScreen(
                     selectedMonth = if (isYearScope) selectedMonth.plusYears(delta.toLong()) else selectedMonth.plusMonths(delta.toLong())
                 },
                 onDrilldown = { drilldownCategory = it },
+                onDrilldownTag = { drilldownTag = it },
                 onEditTransaction = onEditTransaction
             )
         } else {
@@ -163,6 +165,50 @@ fun StatsScreen(
                 drilldownCategory = null
                 onEditTransaction(it)
             }
+        )
+    }
+
+    // Tag Drilldown Dialog
+    drilldownTag?.let { tag ->
+        val scopedAll = if (isYearScope) repo.transactionsInYear(selectedMonth.year) else repo.transactionsInMonth(selectedMonth)
+        val items = scopedAll.filter { tag in it.tags }
+        val periodLabel = if (isYearScope) "${selectedMonth.year}年" else "${selectedMonth.year}年${selectedMonth.monthValue}月"
+        val expTotal = items.filter { it.type == TransactionType.EXPENSE }.sumOf { it.netAmount }
+        val incTotal = items.filter { it.type == TransactionType.INCOME }.sumOf { it.netAmount }
+        AlertDialog(
+            onDismissRequest = { drilldownTag = null },
+            title = { Text("$periodLabel · #$tag", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("支 ${Formatters.currency(expTotal)}", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        if (incTotal > 0) Text("收 ${Formatters.currency(incTotal)}", fontSize = 14.sp, color = PositiveGreen, fontWeight = FontWeight.SemiBold)
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    items.take(25).forEach { tx ->
+                        val cat = repo.categoryFor(tx.categoryId, tx.type)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                drilldownTag = null
+                                onEditTransaction(tx)
+                            }.padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(tx.note.ifBlank { cat.name }, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                Text("${cat.name} · ${Formatters.shortDate(tx.dateMillis)}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text(
+                                Formatters.signedCurrency(tx.netAmount, tx.type),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (tx.type == TransactionType.INCOME) PositiveGreen else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { drilldownTag = null }) { Text("完成") } }
         )
     }
 
@@ -230,18 +276,29 @@ private fun ChartsBody(
     selectedMonth: YearMonth,
     onMonthShift: (Int) -> Unit,
     onDrilldown: (Category) -> Unit,
+    onDrilldownTag: (String) -> Unit,
     onEditTransaction: (Transaction) -> Unit
 ) {
-    val scoped = remember(repo.transactions, isYearScope, selectedMonth, selectedType) {
-        val base = if (isYearScope) repo.transactionsInYear(selectedMonth.year) else repo.transactionsInMonth(selectedMonth)
-        base.filter { it.type == selectedType }
+    val allPeriodTx = remember(repo.transactions, isYearScope, selectedMonth) {
+        if (isYearScope) repo.transactionsInYear(selectedMonth.year) else repo.transactionsInMonth(selectedMonth)
     }
+    val scoped = remember(allPeriodTx, selectedType) {
+        allPeriodTx.filter { it.type == selectedType }
+    }
+    val periodExpense = remember(allPeriodTx) {
+        allPeriodTx.filter { it.type == TransactionType.EXPENSE }.sumOf { it.netAmount }
+    }
+    val periodIncome = remember(allPeriodTx) {
+        allPeriodTx.filter { it.type == TransactionType.INCOME }.sumOf { it.netAmount }
+    }
+    val periodTagStats = remember(allPeriodTx) { repo.tagStats(allPeriodTx) }
+
     val prevTotal = remember(repo.transactions, isYearScope, selectedMonth, selectedType) {
         val prevBase = if (isYearScope) repo.transactionsInYear(selectedMonth.year - 1) else repo.transactionsInMonth(selectedMonth.minusMonths(1))
-        prevBase.filter { it.type == selectedType }.sumOf { it.amount }
+        prevBase.filter { it.type == selectedType }.sumOf { it.netAmount }
     }
 
-    val total = scoped.sumOf { it.amount }
+    val total = scoped.sumOf { it.netAmount }
     val today = LocalDate.now()
     val avg = if (total <= 0) 0.0 else if (isYearScope) {
         val months = if (selectedMonth.year == today.year) today.monthValue.coerceAtLeast(1) else 12
@@ -253,13 +310,13 @@ private fun ChartsBody(
 
     val catStats = remember(scoped, repo.categories) {
         if (total <= 0) emptyList()
-        else scoped.groupBy { it.categoryId }.map { (catId, list) ->
-            val sum = list.sumOf { it.amount }
-            Triple(repo.categoryFor(catId, selectedType), sum, list.size)
+        else scoped.groupBy { it.categoryId }.mapNotNull { (catId, list) ->
+            val sum = list.sumOf { it.netAmount }
+            if (sum <= 0.0) null else Triple(repo.categoryFor(catId, selectedType), sum, list.size)
         }.sortedByDescending { it.second }
     }
 
-    val top5 = remember(scoped) { scoped.sortedByDescending { it.amount }.take(5) }
+    val top5 = remember(scoped) { scoped.filter { it.netAmount > 0.0 }.sortedByDescending { it.netAmount }.take(5) }
 
     LazyColumn(
         modifier = modifier,
@@ -316,6 +373,38 @@ private fun ChartsBody(
                         )
                         IconButton(onClick = { onMonthShift(1) }, modifier = Modifier.size(32.dp)) {
                             Icon(Icons.Rounded.ChevronRight, contentDescription = null)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Yearly Balance Summary Card (when in Year mode)
+        if (isYearScope && allPeriodTx.isNotEmpty()) {
+            item {
+                val netBalance = periodIncome - periodExpense
+                val savingsRate = if (periodIncome > 0 && netBalance > 0) (netBalance / periodIncome * 100.0) else null
+                Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("${selectedMonth.year}年收支总览", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            if (savingsRate != null) {
+                                Text(
+                                    text = String.format(Locale.US, "结余率 %.1f%%", savingsRate),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = PositiveGreen,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(PositiveGreen.copy(alpha = 0.14f))
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            MetricCol("全年支出", Formatters.currency(periodExpense), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+                            MetricCol("全年收入", Formatters.currency(periodIncome), PositiveGreen, Modifier.weight(1f))
+                            MetricCol("全年结余", Formatters.currency(netBalance), if (netBalance >= 0) accent else DangerRed, Modifier.weight(1f))
                         }
                     }
                 }
@@ -447,7 +536,7 @@ private fun ChartsBody(
                 scoped.forEach { tx ->
                     val d = Formatters.localDate(tx.dateMillis)
                     val idx = if (isYearScope) d.monthValue - 1 else d.dayOfMonth - 1
-                    if (idx in 0 until buckets) values[idx] += tx.amount
+                    if (idx in 0 until buckets) values[idx] += tx.netAmount
                 }
                 val maxVal = (values.maxOrNull() ?: 0.0).coerceAtLeast(1.0)
                 val barColor = if (selectedType == TransactionType.EXPENSE) accent else PositiveGreen
@@ -549,7 +638,48 @@ private fun ChartsBody(
                                     Text(tx.note.ifBlank { cat.name }, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text("${cat.name} · ${Formatters.shortDate(tx.dateMillis)}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                Text(Formatters.currency(tx.amount), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                Text(Formatters.currency(tx.netAmount), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Optional #Tag Summary Card (hidden when no tags used in this period)
+        if (periodTagStats.isNotEmpty()) {
+            item {
+                Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("#标签 花销汇总", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text("点击查明细", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        periodTagStats.forEachIndexed { idx, stat ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable { onDrilldownTag(stat.tag) }.padding(vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "#${stat.tag}",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = accent,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(accent.copy(alpha = 0.13f))
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("${stat.count} 笔", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.weight(1f))
+                                Column(horizontalAlignment = Alignment.End) {
+                                    if (stat.expense > 0) Text("支 ${Formatters.currency(stat.expense)}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    if (stat.income > 0) Text("收 ${Formatters.currency(stat.income)}", fontSize = 11.sp, color = PositiveGreen)
+                                }
+                            }
+                            if (idx < periodTagStats.lastIndex) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             }
                         }
                     }
@@ -584,13 +714,13 @@ private fun CategoriesBody(
     val monthExpenses = remember(repo.transactions) {
         repo.transactionsInMonth(YearMonth.now()).filter { it.type == TransactionType.EXPENSE }
     }
-    val total = scoped.sumOf { it.amount }
+    val total = scoped.sumOf { it.netAmount }
 
     val summaries = remember(visible, scoped, customOrder, monthExpenses) {
         val list = visible.map { cat ->
             val txs = scoped.filter { it.categoryId == cat.id }
-            val sum = txs.sumOf { it.amount }
-            val mSpent = monthExpenses.filter { it.categoryId == cat.id }.sumOf { it.amount }
+            val sum = txs.sumOf { it.netAmount }
+            val mSpent = monthExpenses.filter { it.categoryId == cat.id }.sumOf { it.netAmount }
             QuadSummary(cat, sum, txs.size, if (total > 0) (sum / total).toFloat() else 0f, mSpent)
         }
         if (customOrder) list else list.sortedWith(compareByDescending<QuadSummary> { it.amount }.thenByDescending { it.count })
@@ -811,7 +941,7 @@ private fun CategoryTxListDialog(
     onEditTx: (Transaction) -> Unit,
     onHideOrDelete: ((String) -> Unit)? = null
 ) {
-    val total = items.sumOf { it.amount }
+    val total = items.sumOf { it.netAmount }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -844,7 +974,7 @@ private fun CategoryTxListDialog(
                                 Text(Formatters.dateTime(tx.dateMillis), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Text(
-                                Formatters.signedCurrency(tx.amount, tx.type),
+                                Formatters.signedCurrency(tx.netAmount, tx.type),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (tx.type == TransactionType.INCOME) PositiveGreen else MaterialTheme.colorScheme.onSurface

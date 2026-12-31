@@ -1,6 +1,10 @@
 package com.atomic0717.qingjizhang.ui
 
 import android.app.DatePickerDialog
+import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -8,6 +12,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -17,9 +22,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -35,6 +43,7 @@ import java.time.ZoneId
 fun AddTransactionDialog(
     repo: LedgerRepository,
     editingTransaction: Transaction? = null,
+    duplicateFrom: Transaction? = null,
     initialDate: LocalDate? = null,
     initialType: TransactionType? = null,
     initialCategoryId: String? = null,
@@ -45,32 +54,63 @@ fun AddTransactionDialog(
     val clipboard = LocalClipboardManager.current
     val accent = MaterialTheme.colorScheme.primary
 
-    var type by remember { mutableStateOf(editingTransaction?.type ?: initialType ?: TransactionType.EXPENSE) }
+    val liveEditing = remember(editingTransaction, repo.transactions) {
+        editingTransaction?.let { ed -> repo.transactions.firstOrNull { it.id == ed.id } ?: ed }
+    }
+    val seedTx = liveEditing ?: duplicateFrom
+
+    var type by remember { mutableStateOf(seedTx?.type ?: initialType ?: TransactionType.EXPENSE) }
     var selectedCategoryId by remember {
         mutableStateOf(
-            editingTransaction?.categoryId
+            seedTx?.categoryId
                 ?: initialCategoryId
                 ?: repo.visibleCategories(type).firstOrNull()?.id
                 ?: "exp_food"
         )
     }
-    var selectedAccountId by remember { mutableStateOf(editingTransaction?.accountId ?: initialAccountId) }
+    var selectedAccountId by remember { mutableStateOf(seedTx?.accountId ?: initialAccountId) }
     var expression by remember {
-        mutableStateOf(if (editingTransaction != null) Formatters.plainAmount(editingTransaction.amount) else "0")
+        mutableStateOf(if (seedTx != null) Formatters.plainAmount(seedTx.amount) else "0")
     }
-    var note by remember { mutableStateOf(editingTransaction?.note.orEmpty()) }
+    var note by remember { mutableStateOf(seedTx?.note.orEmpty()) }
     var selectedDate by remember {
         mutableStateOf(
             when {
-                editingTransaction != null -> Formatters.localDate(editingTransaction.dateMillis)
+                liveEditing != null -> Formatters.localDate(liveEditing.dateMillis)
+                duplicateFrom != null -> LocalDate.now()
                 initialDate != null -> initialDate
                 else -> LocalDate.now()
             }
         )
     }
+    var tags by remember { mutableStateOf(seedTx?.tags ?: emptyList()) }
+    var showTagBar by remember { mutableStateOf(!tags.isEmpty()) }
+    var newTagInput by remember { mutableStateOf("") }
+
+    var receiptName by remember { mutableStateOf(liveEditing?.receiptImageName) }
+    var showReceiptViewer by remember { mutableStateOf(false) }
+
     var accountMenuOpen by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
-    var ocrBanner by remember { mutableStateOf<String?>(null) }
+    var showRefundDialog by remember { mutableStateOf(false) }
+    var ocrBanner by remember {
+        mutableStateOf(if (duplicateFrom != null) "已复用历史账单，核对后直接点「保存」" else null)
+    }
+
+    val receiptPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            val saved = repo.saveCompressedReceipt(uri)
+            if (saved != null) {
+                receiptName = saved
+            }
+        }
+    }
+
+    val receiptBitmap = remember(receiptName) {
+        repo.loadReceiptBitmap(receiptName)
+    }
 
     val availableCategories = remember(type, repo.categories, selectedCategoryId) {
         val list = repo.visibleCategories(type).toMutableList()
@@ -89,6 +129,9 @@ fun AddTransactionDialog(
 
     val frequentNotes = remember(selectedCategoryId, repo.transactions) {
         repo.frequentNotes(selectedCategoryId, 6)
+    }
+    val suggestedTags = remember(repo.transactions, tags) {
+        repo.allTags.filter { it !in tags }.take(8)
     }
 
     val evaluated = remember(expression) { evaluateExpression(expression) }
@@ -112,7 +155,7 @@ fun AddTransactionDialog(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(0.92f)
+                    .fillMaxHeight(0.94f)
                     .clickable(enabled = false) {},
                 shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
                 color = MaterialTheme.colorScheme.surface
@@ -122,7 +165,7 @@ fun AddTransactionDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -130,7 +173,6 @@ fun AddTransactionDialog(
                             Text("取消")
                         }
 
-                        // Segmented Expense/Income Switch
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
@@ -156,7 +198,7 @@ fun AddTransactionDialog(
                             }
                         }
 
-                        if (editingTransaction != null) {
+                        if (liveEditing != null) {
                             IconButton(onClick = { showDeleteConfirm = true }) {
                                 Icon(Icons.Rounded.DeleteOutline, contentDescription = "删除", tint = DangerRed)
                             }
@@ -178,13 +220,13 @@ fun AddTransactionDialog(
                         }
                     }
 
-                    // Optional clipboard/OCR recognition banner
+                    // Optional clipboard / duplicate banner
                     if (ocrBanner != null) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(accent.copy(alpha = 0.12f))
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
@@ -199,10 +241,48 @@ fun AddTransactionDialog(
                                 Icons.Rounded.Close,
                                 contentDescription = "关闭",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier
-                                    .size(16.dp)
-                                    .clickable { ocrBanner = null }
+                                modifier = Modifier.size(16.dp).clickable { ocrBanner = null }
                             )
+                        }
+                    }
+
+                    // Refund / Reimbursement bar when editing an expense
+                    if (liveEditing != null && liveEditing.type == TransactionType.EXPENSE) {
+                        val hasRef = liveEditing.hasRefund
+                        val badgeColor = if (hasRef) PositiveGreen else WarnOrange
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Undo, contentDescription = null, tint = badgeColor, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (hasRef) {
+                                    "已退 ${Formatters.currency(liveEditing.effectiveRefunded)} · 净支出 ${Formatters.currency(liveEditing.netAmount)}"
+                                } else {
+                                    "网购退货或垫付报销？可记录退款冲抵"
+                                },
+                                fontSize = 12.sp,
+                                color = if (hasRef) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(badgeColor.copy(alpha = 0.16f))
+                                    .clickable { showRefundDialog = true }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = if (hasRef) "修改退款" else "退款/报销",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = badgeColor
+                                )
+                            }
                         }
                     }
 
@@ -210,12 +290,12 @@ fun AddTransactionDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 10.dp),
+                            .padding(horizontal = 18.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(44.dp)
+                                .size(42.dp)
                                 .clip(CircleShape)
                                 .background(activeCategory.color.copy(alpha = 0.15f)),
                             contentAlignment = Alignment.Center
@@ -224,7 +304,7 @@ fun AddTransactionDialog(
                                 imageVector = iconVectorFor(activeCategory.icon),
                                 contentDescription = null,
                                 tint = activeCategory.color,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(21.dp)
                             )
                         }
                         Spacer(Modifier.width(10.dp))
@@ -244,16 +324,11 @@ fun AddTransactionDialog(
                             }
                         }
                         Spacer(Modifier.weight(1f))
-                        Text(
-                            text = "¥",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Text("¥", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.width(2.dp))
                         Text(
                             text = expression,
-                            fontSize = 32.sp,
+                            fontSize = 31.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             color = if (type == TransactionType.INCOME) PositiveGreen else MaterialTheme.colorScheme.onSurface
@@ -262,13 +337,13 @@ fun AddTransactionDialog(
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                    // Category Grid (Scrollable)
+                    // Category Grid
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         availableCategories.chunked(4).forEach { rowItems ->
                             Row(
@@ -282,12 +357,12 @@ fun AddTransactionDialog(
                                             .weight(1f)
                                             .clip(RoundedCornerShape(12.dp))
                                             .clickable { selectedCategoryId = cat.id }
-                                            .padding(vertical = 4.dp),
+                                            .padding(vertical = 3.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(44.dp)
+                                                .size(42.dp)
                                                 .clip(CircleShape)
                                                 .background(if (sel) cat.color else MaterialTheme.colorScheme.surfaceVariant),
                                             contentAlignment = Alignment.Center
@@ -296,13 +371,13 @@ fun AddTransactionDialog(
                                                 imageVector = iconVectorFor(cat.icon),
                                                 contentDescription = cat.name,
                                                 tint = if (sel) Color.White else cat.color,
-                                                modifier = Modifier.size(20.dp)
+                                                modifier = Modifier.size(19.dp)
                                             )
                                         }
-                                        Spacer(Modifier.height(4.dp))
+                                        Spacer(Modifier.height(3.dp))
                                         Text(
                                             text = cat.name,
-                                            fontSize = 12.sp,
+                                            fontSize = 11.sp,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
@@ -310,9 +385,7 @@ fun AddTransactionDialog(
                                         )
                                     }
                                 }
-                                repeat(4 - rowItems.size) {
-                                    Spacer(Modifier.weight(1f))
-                                }
+                                repeat(4 - rowItems.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
                     }
@@ -325,16 +398,11 @@ fun AddTransactionDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                .padding(horizontal = 12.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(
-                                Icons.Rounded.History,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(15.dp)
-                            )
+                            Icon(Icons.Rounded.History, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
                             frequentNotes.forEach { chip ->
                                 val active = note == chip
                                 Box(
@@ -344,85 +412,211 @@ fun AddTransactionDialog(
                                         .clickable { note = chip }
                                         .padding(horizontal = 10.dp, vertical = 4.dp)
                                 ) {
-                                    Text(
-                                        text = chip,
+                                    Text(chip, fontSize = 11.sp, color = if (active) accent else MaterialTheme.colorScheme.onSurface)
+                                }
+                            }
+                        }
+                    }
+
+                    // Inline Tag Bar
+                    if (showTagBar || tags.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 12.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            tags.forEach { t ->
+                                Row(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(accent.copy(alpha = 0.16f))
+                                        .clickable { tags = tags.filterNot { it == t } }
+                                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text("#$t", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = accent)
+                                    Icon(Icons.Rounded.Close, contentDescription = "移除标签", tint = accent, modifier = Modifier.size(12.dp))
+                                }
+                            }
+                            suggestedTags.forEach { sug ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                                        .clickable { tags = Transaction.normalizeTags(tags + sug) }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text("+ #$sug", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("#", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                androidx.compose.foundation.text.BasicTextField(
+                                    value = newTagInput,
+                                    onValueChange = { newTagInput = it },
+                                    singleLine = true,
+                                    textStyle = LocalTextStyle.current.copy(
                                         fontSize = 12.sp,
-                                        color = if (active) accent else MaterialTheme.colorScheme.onSurface
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    modifier = Modifier.width(68.dp).padding(horizontal = 3.dp, vertical = 4.dp)
+                                )
+                                if (newTagInput.isNotBlank()) {
+                                    Text(
+                                        "添加",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = accent,
+                                        modifier = Modifier.clickable {
+                                            tags = Transaction.normalizeTags(tags + newTagInput)
+                                            newTagInput = ""
+                                        }
                                     )
                                 }
                             }
                         }
                     }
 
-                    // Date + Account + Note Bar
-                    Row(
+                    // Receipt preview strip
+                    if (receiptBitmap != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f).clickable { showReceiptViewer = true },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Image(
+                                    bitmap = receiptBitmap.asImageBitmap(),
+                                    contentDescription = "小票缩略图",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(32.dp).clip(RoundedCornerShape(6.dp))
+                                )
+                                Text("已附小票图 · 点击查看大图", fontSize = 12.sp)
+                            }
+                            IconButton(
+                                onClick = { receiptName = null },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = "移除小票", modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+
+                    // Metadata pills + Note field
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        val today = LocalDate.now()
-                        val dateText = when (selectedDate) {
-                            today -> "今天"
-                            today.minusDays(1) -> "昨天"
-                            else -> "${selectedDate.monthValue}月${selectedDate.dayOfMonth}日"
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable {
-                                    DatePickerDialog(
-                                        context,
-                                        { _, y, m, d -> selectedDate = LocalDate.of(y, m + 1, d) },
-                                        selectedDate.year,
-                                        selectedDate.monthValue - 1,
-                                        selectedDate.dayOfMonth
-                                    ).show()
-                                }
-                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            Text(dateText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                        }
+                            val today = LocalDate.now()
+                            val dateText = when (selectedDate) {
+                                today -> "今天"
+                                today.minusDays(1) -> "昨天"
+                                else -> "${selectedDate.monthValue}月${selectedDate.dayOfMonth}日"
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .clickable {
+                                        DatePickerDialog(
+                                            context,
+                                            { _, y, m, d -> selectedDate = LocalDate.of(y, m + 1, d) },
+                                            selectedDate.year,
+                                            selectedDate.monthValue - 1,
+                                            selectedDate.dayOfMonth
+                                        ).show()
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(dateText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            }
 
-                        if (repo.accounts.isNotEmpty()) {
-                            Box {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(activeAccount?.color?.copy(alpha = 0.14f) ?: MaterialTheme.colorScheme.surfaceVariant)
-                                        .clickable { accountMenuOpen = true }
-                                        .padding(horizontal = 10.dp, vertical = 8.dp)
-                                ) {
-                                    Text(
-                                        text = activeAccount?.name ?: "账户",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = activeAccount?.color ?: MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                DropdownMenu(
-                                    expanded = accountMenuOpen,
-                                    onDismissRequest = { accountMenuOpen = false }
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text("不计入账户") },
-                                        onClick = {
-                                            selectedAccountId = null
-                                            accountMenuOpen = false
-                                        }
-                                    )
-                                    repo.accounts.forEach { acc ->
-                                        DropdownMenuItem(
-                                            text = { Text(acc.name) },
-                                            onClick = {
-                                                selectedAccountId = acc.id
-                                                accountMenuOpen = false
-                                            }
+                            if (repo.accounts.isNotEmpty()) {
+                                Box {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(activeAccount?.color?.copy(alpha = 0.14f) ?: MaterialTheme.colorScheme.surfaceVariant)
+                                            .clickable { accountMenuOpen = true }
+                                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(
+                                            text = activeAccount?.name ?: "账户",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = activeAccount?.color ?: MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
+                                    DropdownMenu(
+                                        expanded = accountMenuOpen,
+                                        onDismissRequest = { accountMenuOpen = false }
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text("不计入账户") },
+                                            onClick = { selectedAccountId = null; accountMenuOpen = false }
+                                        )
+                                        repo.accounts.forEach { acc ->
+                                            DropdownMenuItem(
+                                                text = { Text(acc.name) },
+                                                onClick = { selectedAccountId = acc.id; accountMenuOpen = false }
+                                            )
+                                        }
+                                    }
                                 }
+                            }
+
+                            val tagActive = showTagBar || tags.isNotEmpty()
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (tagActive) accent.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant)
+                                    .clickable { showTagBar = !showTagBar }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = if (tags.isEmpty()) "#标签" else "#标签(${tags.size})",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (tagActive) accent else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            val hasImg = receiptBitmap != null
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (hasImg) accent.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant)
+                                    .clickable { receiptPicker.launch("image/*") }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = if (hasImg) "已附小票" else "小票图",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (hasImg) accent else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
 
@@ -432,7 +626,7 @@ fun AddTransactionDialog(
                             placeholder = { Text("备注（选填）", fontSize = 13.sp) },
                             singleLine = true,
                             textStyle = LocalTextStyle.current.copy(fontSize = 13.sp),
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp)
                         )
                     }
@@ -442,8 +636,8 @@ fun AddTransactionDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(MaterialTheme.colorScheme.background)
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         val rows = listOf(
                             listOf("7", "8", "9", "BS"),
@@ -454,7 +648,7 @@ fun AddTransactionDialog(
                         rows.forEach { r ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
                                 r.forEach { key ->
                                     val isSave = key == "SAVE"
@@ -467,8 +661,8 @@ fun AddTransactionDialog(
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(48.dp)
-                                            .clip(RoundedCornerShape(12.dp))
+                                            .height(45.dp)
+                                            .clip(RoundedCornerShape(11.dp))
                                             .background(bg)
                                             .clickable(enabled = !isSave || pendingOp || canSave) {
                                                 when (key) {
@@ -480,8 +674,11 @@ fun AddTransactionDialog(
                                                             val res = evaluateExpression(expression) ?: 0.0
                                                             expression = Formatters.plainAmount(res.coerceAtLeast(0.0))
                                                         } else if (canSave && evaluated != null) {
-                                                            val nowTime = if (editingTransaction != null) {
-                                                                Instant.ofEpochMilli(editingTransaction.dateMillis)
+                                                            val finalTags = if (newTagInput.isNotBlank()) {
+                                                                Transaction.normalizeTags(tags + newTagInput)
+                                                            } else tags
+                                                            val nowTime = if (liveEditing != null) {
+                                                                Instant.ofEpochMilli(liveEditing.dateMillis)
                                                                     .atZone(ZoneId.systemDefault()).toLocalTime()
                                                             } else {
                                                                 LocalTime.now()
@@ -489,15 +686,17 @@ fun AddTransactionDialog(
                                                             val ts = selectedDate.atTime(nowTime)
                                                                 .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
                                                             val rounded = roundMoney(evaluated)
-                                                            if (editingTransaction != null) {
+                                                            if (liveEditing != null) {
                                                                 repo.updateTransaction(
-                                                                    editingTransaction.copy(
+                                                                    liveEditing.copy(
                                                                         amount = rounded,
                                                                         type = type,
                                                                         categoryId = selectedCategoryId,
                                                                         accountId = selectedAccountId,
                                                                         note = note.trim(),
-                                                                        dateMillis = ts
+                                                                        dateMillis = ts,
+                                                                        tags = finalTags,
+                                                                        receiptImageName = receiptName
                                                                     )
                                                                 )
                                                             } else {
@@ -508,7 +707,9 @@ fun AddTransactionDialog(
                                                                         categoryId = selectedCategoryId,
                                                                         accountId = selectedAccountId,
                                                                         note = note.trim(),
-                                                                        dateMillis = ts
+                                                                        dateMillis = ts,
+                                                                        tags = finalTags,
+                                                                        receiptImageName = receiptName
                                                                     )
                                                                 )
                                                             }
@@ -521,7 +722,7 @@ fun AddTransactionDialog(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         if (key == "BS") {
-                                            Icon(Icons.Rounded.Backspace, contentDescription = "退格", modifier = Modifier.size(20.dp))
+                                            Icon(Icons.Rounded.Backspace, contentDescription = "退格", modifier = Modifier.size(19.dp))
                                         } else {
                                             Text(
                                                 text = when (key) {
@@ -529,7 +730,7 @@ fun AddTransactionDialog(
                                                     "SAVE" -> if (pendingOp) "=" else "保存"
                                                     else -> key
                                                 },
-                                                fontSize = if (key == "C" || isSave) 15.sp else 20.sp,
+                                                fontSize = if (key == "C" || isSave) 15.sp else 19.sp,
                                                 fontWeight = if (isSave) FontWeight.SemiBold else FontWeight.Medium,
                                                 color = if (isSave) Color.White else MaterialTheme.colorScheme.onSurface
                                             )
@@ -544,14 +745,14 @@ fun AddTransactionDialog(
         }
     }
 
-    if (showDeleteConfirm && editingTransaction != null) {
+    if (showDeleteConfirm && liveEditing != null) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
             title = { Text("删除这条记录？") },
             text = { Text("删除后将无法撤销，关联账户余额会自动回滚。") },
             confirmButton = {
                 TextButton(onClick = {
-                    repo.deleteTransaction(editingTransaction.id)
+                    repo.deleteTransaction(liveEditing.id)
                     showDeleteConfirm = false
                     onDismiss()
                 }) {
@@ -562,6 +763,154 @@ fun AddTransactionDialog(
                 TextButton(onClick = { showDeleteConfirm = false }) { Text("取消") }
             }
         )
+    }
+
+    if (showRefundDialog && liveEditing != null) {
+        RefundTransactionDialog(
+            repo = repo,
+            transaction = liveEditing,
+            onDismiss = { showRefundDialog = false }
+        )
+    }
+
+    if (showReceiptViewer && receiptBitmap != null) {
+        ReceiptViewerDialog(
+            bitmap = receiptBitmap,
+            onDismiss = { showReceiptViewer = false }
+        )
+    }
+}
+
+@Composable
+fun RefundTransactionDialog(
+    repo: LedgerRepository,
+    transaction: Transaction,
+    onDismiss: () -> Unit
+) {
+    var refundText by remember {
+        mutableStateOf(
+            if (transaction.hasRefund) Formatters.plainAmount(transaction.effectiveRefunded)
+            else Formatters.plainAmount(transaction.amount)
+        )
+    }
+    var selectedAccId by remember {
+        mutableStateOf(transaction.refundAccountId ?: transaction.accountId)
+    }
+    var accMenuExpanded by remember { mutableStateOf(false) }
+
+    val parsed = (refundText.trim().toDoubleOrNull() ?: 0.0).coerceIn(0.0, transaction.amount)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("退款 / 报销冲抵") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "原支出：${Formatters.currency(transaction.amount)} · 冲抵后净支出：${Formatters.currency((transaction.amount - parsed).coerceAtLeast(0.0))}",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = refundText,
+                    onValueChange = { refundText = it },
+                    label = { Text("退款/报销金额（填 0 清除退款）") },
+                    prefix = { Text("¥") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(
+                        onClick = { refundText = Formatters.plainAmount(transaction.amount) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("全额退款", fontSize = 11.sp) }
+                    OutlinedButton(
+                        onClick = { refundText = Formatters.plainAmount(roundMoney(transaction.amount / 2.0)) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("一半 AA", fontSize = 11.sp) }
+                    if (transaction.hasRefund) {
+                        OutlinedButton(
+                            onClick = { refundText = "0" },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("清除", fontSize = 11.sp, color = DangerRed) }
+                    }
+                }
+                if (repo.accounts.isNotEmpty()) {
+                    val accName = repo.accountFor(selectedAccId)?.name ?: "不计入账户"
+                    Box {
+                        OutlinedButton(
+                            onClick = { accMenuExpanded = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("退回账户：$accName", fontSize = 13.sp)
+                        }
+                        DropdownMenu(
+                            expanded = accMenuExpanded,
+                            onDismissRequest = { accMenuExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("不计入账户") },
+                                onClick = { selectedAccId = null; accMenuExpanded = false }
+                            )
+                            repo.accounts.forEach { acc ->
+                                DropdownMenuItem(
+                                    text = { Text(acc.name) },
+                                    onClick = { selectedAccId = acc.id; accMenuExpanded = false }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                repo.recordRefund(transaction.id, parsed, selectedAccId)
+                onDismiss()
+            }) { Text("确认") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        }
+    )
+}
+
+@Composable
+fun ReceiptViewerDialog(
+    bitmap: Bitmap,
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.95f))
+                .clickable(onClick = onDismiss),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = "账单小票大图",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize().padding(16.dp)
+            )
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(16.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f))
+            ) {
+                Icon(Icons.Rounded.Close, contentDescription = "关闭", tint = Color.White)
+            }
+        }
     }
 }
 

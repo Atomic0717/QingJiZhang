@@ -14,18 +14,47 @@ struct LedgerTabView: View {
     @State private var selectedMonth: Date = Date()
     @State private var displayMode: DisplayMode = .list
     @State private var selectedCalendarDay: Date? = Calendar.current.startOfDay(for: Date())
+
+    // Search & Global Multi-Filter
     @State private var searchText: String = ""
+    @State private var showFilterPanel: Bool = false
+    @State private var searchAllTime: Bool = false
+    @State private var filterType: TransactionType? = nil
+    @State private var filterCategoryId: String? = nil
+    @State private var filterAccountId: String? = nil
+    @State private var filterTag: String? = nil
+
+    // Modals
     @State private var showAddSheet: Bool = false
     @State private var addSheetInitialDate: Date?
     @State private var editingTransaction: Transaction?
+    @State private var duplicatingTransaction: Transaction?
+    @State private var refundingTransaction: Transaction?
+    @State private var viewingReceiptImage: UIImage?
     @State private var showBudgetSheet: Bool = false
 
     private var themeAccent: Color {
         (ThemeColorOption(rawValue: themeColorRaw) ?? .blue).color
     }
 
-    private var monthTransactions: [Transaction] {
-        store.transactions(inMonth: selectedMonth, searchText: searchText)
+    private var hasActiveFilter: Bool {
+        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || searchAllTime
+            || filterType != nil
+            || filterCategoryId != nil
+            || filterAccountId != nil
+            || filterTag != nil
+    }
+
+    private var displayedTransactions: [Transaction] {
+        store.filteredTransactions(
+            month: searchAllTime ? nil : selectedMonth,
+            searchText: searchText,
+            type: filterType,
+            categoryId: filterCategoryId,
+            accountId: filterAccountId,
+            tag: filterTag
+        )
     }
 
     private var allMonthTransactions: [Transaction] {
@@ -44,8 +73,16 @@ struct LedgerTabView: View {
         monthIncome - monthExpense
     }
 
+    private var filteredExpense: Double {
+        store.total(for: .expense, in: displayedTransactions)
+    }
+
+    private var filteredIncome: Double {
+        store.total(for: .income, in: displayedTransactions)
+    }
+
     private var dailyGroups: [LedgerStore.DailyGroup] {
-        store.groupedByDay(monthTransactions)
+        store.groupedByDay(displayedTransactions)
     }
 
     private var isCurrentMonth: Bool {
@@ -59,9 +96,9 @@ struct LedgerTabView: View {
             let day = cal.component(.day, from: tx.date)
             var current = map[day] ?? (0, 0)
             if tx.type == .expense {
-                current.expense += tx.amount
+                current.expense += tx.netAmount
             } else {
-                current.income += tx.amount
+                current.income += tx.netAmount
             }
             map[day] = current
         }
@@ -108,6 +145,14 @@ struct LedgerTabView: View {
                             .listRowBackground(Color.clear)
                     }
 
+                    if displayMode == .list && (showFilterPanel || hasActiveFilter) {
+                        Section {
+                            filterAndSummaryCard
+                                .listRowInsets(EdgeInsets())
+                                .listRowBackground(Color.clear)
+                        }
+                    }
+
                     if displayMode == .calendar {
                         Section {
                             calendarCard
@@ -133,12 +178,7 @@ struct LedgerTabView: View {
                                     .padding(.vertical, 4)
                                 } else {
                                     ForEach(selectedDayTransactions) { tx in
-                                        transactionRow(tx)
-                                            .contentShape(Rectangle())
-                                            .onTapGesture { editingTransaction = tx }
-                                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                                deleteSwipeButton(for: tx)
-                                            }
+                                        interactiveTransactionRow(tx)
                                     }
                                 }
                             } header: {
@@ -157,14 +197,7 @@ struct LedgerTabView: View {
                             ForEach(dailyGroups) { group in
                                 Section {
                                     ForEach(group.items) { tx in
-                                        transactionRow(tx)
-                                            .contentShape(Rectangle())
-                                            .onTapGesture {
-                                                editingTransaction = tx
-                                            }
-                                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                                deleteSwipeButton(for: tx)
-                                            }
+                                        interactiveTransactionRow(tx)
                                     }
                                 } header: {
                                     dayHeader(group)
@@ -179,7 +212,7 @@ struct LedgerTabView: View {
                         .listRowSeparator(.hidden)
                 }
                 .listStyle(.insetGrouped)
-                .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "搜索备注、分类或账户")
+                .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "搜索备注、分类、账户或 #标签")
 
                 // Floating quick-add button
                 Button {
@@ -202,9 +235,9 @@ struct LedgerTabView: View {
             .navigationTitle("轻记账")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                // Top-left intentionally clean/empty
+                // Top-left intentionally kept clean/empty per user preference
 
-                // Top-center: Month switcher; tap month text to toggle Calendar Heatmap!
+                // Top-center: Month switcher; tap month text to toggle Calendar Heatmap
                 ToolbarItem(placement: .principal) {
                     monthSwitcher
                 }
@@ -212,7 +245,7 @@ struct LedgerTabView: View {
                 // Top-right: Privacy eye toggle (+ quick return to current month when browsing history)
                 ToolbarItem(placement: .navigationBarTrailing) {
                     HStack(spacing: 12) {
-                        if !isCurrentMonth {
+                        if !isCurrentMonth && !searchAllTime {
                             Button("本月") {
                                 withAnimation(.easeInOut(duration: 0.22)) {
                                     selectedMonth = Date()
@@ -244,12 +277,95 @@ struct LedgerTabView: View {
                 AddTransactionSheet(editingTransaction: tx)
                     .environmentObject(store)
             }
+            .sheet(item: $duplicatingTransaction) { tx in
+                AddTransactionSheet(duplicateFrom: tx)
+                    .environmentObject(store)
+            }
+            .sheet(item: $refundingTransaction) { tx in
+                RefundTransactionSheet(transaction: tx)
+                    .environmentObject(store)
+                    .presentationDetents([.medium])
+            }
+            .sheet(isPresented: Binding(
+                get: { viewingReceiptImage != nil },
+                set: { if !$0 { viewingReceiptImage = nil } }
+            )) {
+                if let img = viewingReceiptImage {
+                    ReceiptImageViewerSheet(image: img)
+                }
+            }
             .sheet(isPresented: $showBudgetSheet) {
                 BudgetEditorSheet()
                     .environmentObject(store)
                     .presentationDetents([.medium])
             }
         }
+    }
+
+    @ViewBuilder
+    private func interactiveTransactionRow(_ tx: Transaction) -> some View {
+        transactionRow(tx)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                editingTransaction = tx
+            }
+            .contextMenu {
+                Button {
+                    duplicatingTransaction = tx
+                } label: {
+                    Label("再记一笔", systemImage: "doc.on.doc")
+                }
+
+                if tx.type == .expense {
+                    Button {
+                        refundingTransaction = tx
+                    } label: {
+                        Label(tx.hasRefund ? "修改退款/报销" : "退款 / 报销", systemImage: "arrow.uturn.backward.circle")
+                    }
+                }
+
+                if let imgName = tx.receiptImageName, let img = ReceiptImageStore.loadImage(named: imgName) {
+                    Button {
+                        viewingReceiptImage = img
+                    } label: {
+                        Label("查看小票图", systemImage: "photo")
+                    }
+                }
+
+                Button {
+                    editingTransaction = tx
+                } label: {
+                    Label("编辑账单", systemImage: "pencil")
+                }
+
+                Button(role: .destructive) {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        store.deleteTransaction(id: tx.id)
+                    }
+                } label: {
+                    Label("删除", systemImage: "trash")
+                }
+            }
+            .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                Button {
+                    duplicatingTransaction = tx
+                } label: {
+                    Label("再记一笔", systemImage: "doc.on.doc")
+                }
+                .tint(themeAccent)
+
+                if tx.type == .expense {
+                    Button {
+                        refundingTransaction = tx
+                    } label: {
+                        Label("退款", systemImage: "arrow.uturn.backward")
+                    }
+                    .tint(Color.orange)
+                }
+            }
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                deleteSwipeButton(for: tx)
+            }
     }
 
     private func deleteSwipeButton(for tx: Transaction) -> some View {
@@ -351,6 +467,31 @@ struct LedgerTabView: View {
                 }
 
                 Spacer()
+
+                if displayMode == .list {
+                    Button {
+                        let gen = UIImpactFeedbackGenerator(style: .light)
+                        gen.impactOccurred()
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            showFilterPanel.toggle()
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "line.3.horizontal.decrease.circle")
+                                .font(.caption.weight(.semibold))
+                            Text(hasActiveFilter ? "筛选中" : "筛选")
+                                .font(.caption.weight(.medium))
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(
+                            (showFilterPanel || hasActiveFilter) ? themeAccent.opacity(0.15) : Color(.tertiarySystemFill),
+                            in: Capsule()
+                        )
+                        .foregroundStyle((showFilterPanel || hasActiveFilter) ? themeAccent : Color.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
 
             if store.monthlyBudget > 0 {
@@ -360,6 +501,157 @@ struct LedgerTabView: View {
         }
         .padding(18)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    // MARK: - Global Multi-Filter & Live Totals Bar
+
+    private var filterAndSummaryCard: some View {
+        let filteredBalance = filteredIncome - filteredExpense
+        let availableCats = filterType != nil ? store.categories(for: filterType!) : store.categories
+
+        return VStack(alignment: .leading, spacing: 10) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    // Month vs All Time toggle
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            searchAllTime.toggle()
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: searchAllTime ? "globe" : "calendar")
+                                .font(.caption2.weight(.semibold))
+                            Text(searchAllTime ? "全部时间" : "仅本月")
+                                .font(.caption.weight(.medium))
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(
+                            searchAllTime ? themeAccent.opacity(0.16) : Color(.tertiarySystemFill),
+                            in: Capsule()
+                        )
+                        .foregroundStyle(searchAllTime ? themeAccent : Color.primary)
+                    }
+                    .buttonStyle(.plain)
+
+                    // Type menu
+                    Menu {
+                        Button("全部类型") { filterType = nil }
+                        ForEach(TransactionType.allCases) { t in
+                            Button(t.title) {
+                                filterType = t
+                                if let cid = filterCategoryId,
+                                   let cat = store.categories.first(where: { $0.id == cid }),
+                                   cat.type != t {
+                                    filterCategoryId = nil
+                                }
+                            }
+                        }
+                    } label: {
+                        filterPill(
+                            title: filterType?.title ?? "收支",
+                            isActive: filterType != nil
+                        )
+                    }
+
+                    // Category menu
+                    Menu {
+                        Button("全部分类") { filterCategoryId = nil }
+                        ForEach(availableCats) { cat in
+                            Button(cat.name) { filterCategoryId = cat.id }
+                        }
+                    } label: {
+                        let catTitle = filterCategoryId.flatMap { cid in store.categories.first(where: { $0.id == cid })?.name }
+                        filterPill(title: catTitle ?? "分类", isActive: filterCategoryId != nil)
+                    }
+
+                    // Account menu
+                    if !store.accounts.isEmpty {
+                        Menu {
+                            Button("全部账户") { filterAccountId = nil }
+                            ForEach(store.accounts) { acc in
+                                Button(acc.name) { filterAccountId = acc.id }
+                            }
+                        } label: {
+                            let accTitle = store.account(for: filterAccountId)?.name
+                            filterPill(title: accTitle ?? "账户", isActive: filterAccountId != nil)
+                        }
+                    }
+
+                    // Tag menu (only if tags exist)
+                    if !store.allTags.isEmpty {
+                        Menu {
+                            Button("全部标签") { filterTag = nil }
+                            ForEach(store.allTags, id: \.self) { tag in
+                                Button("#\(tag)") { filterTag = tag }
+                            }
+                        } label: {
+                            filterPill(title: filterTag.map { "#\($0)" } ?? "#标签", isActive: filterTag != nil)
+                        }
+                    }
+
+                    if hasActiveFilter {
+                        Button("重置") {
+                            withAnimation(.easeInOut(duration: 0.18)) {
+                                resetFilters()
+                            }
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.red)
+                        .padding(.horizontal, 6)
+                    }
+                }
+            }
+
+            if hasActiveFilter {
+                Divider()
+                HStack(spacing: 12) {
+                    Text("共 \(displayedTransactions.count) 笔")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.primary)
+                    if filteredExpense > 0 {
+                        Text("支 \(Formatters.maskedCurrency(filteredExpense, isHidden: privacyMode))")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(Color.secondary)
+                    }
+                    if filteredIncome > 0 {
+                        Text("收 \(Formatters.maskedCurrency(filteredIncome, isHidden: privacyMode))")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(Color.green)
+                    }
+                    Spacer()
+                    if filteredExpense > 0 && filteredIncome > 0 {
+                        Text("净 \(Formatters.maskedCurrency(filteredBalance, isHidden: privacyMode))")
+                            .font(.caption.weight(.medium).monospacedDigit())
+                            .foregroundStyle(filteredBalance >= 0 ? Color.primary : Color.red)
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private func filterPill(title: String, isActive: Bool) -> some View {
+        HStack(spacing: 3) {
+            Text(title)
+                .font(.caption.weight(.medium))
+            Image(systemName: "chevron.down")
+                .font(.system(size: 9, weight: .semibold))
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(isActive ? themeAccent.opacity(0.16) : Color(.tertiarySystemFill), in: Capsule())
+        .foregroundStyle(isActive ? themeAccent : Color.primary)
+    }
+
+    private func resetFilters() {
+        searchText = ""
+        searchAllTime = false
+        filterType = nil
+        filterCategoryId = nil
+        filterAccountId = nil
+        filterTag = nil
     }
 
     @ViewBuilder
@@ -551,8 +843,11 @@ struct LedgerTabView: View {
     // MARK: - List Rows
 
     private func dayHeader(_ group: LedgerStore.DailyGroup) -> some View {
-        HStack {
-            Text(Formatters.dayHeaderFormatter.string(from: group.date))
+        let dateText = searchAllTime
+            ? Formatters.fullDateFormatter.string(from: group.date)
+            : Formatters.dayHeaderFormatter.string(from: group.date)
+        return HStack {
+            Text(dateText)
                 .font(.caption.weight(.medium))
             Spacer()
             HStack(spacing: 10) {
@@ -587,9 +882,28 @@ struct LedgerTabView: View {
             }
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(cat.name)
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(Color.primary)
+                HStack(spacing: 5) {
+                    Text(cat.name)
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(Color.primary)
+
+                    if tx.receiptImageName != nil {
+                        Image(systemName: "photo")
+                            .font(.caption2)
+                            .foregroundStyle(Color.secondary)
+                    }
+
+                    if !tx.tags.isEmpty {
+                        ForEach(tx.tags.prefix(2), id: \.self) { tag in
+                            Text("#\(tag)")
+                                .font(.system(size: 10, weight: .medium))
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(themeAccent.opacity(0.12), in: Capsule())
+                                .foregroundStyle(themeAccent)
+                        }
+                    }
+                }
 
                 HStack(spacing: 5) {
                     Text(Formatters.timeFormatter.string(from: tx.date))
@@ -612,19 +926,33 @@ struct LedgerTabView: View {
 
             Spacer()
 
-            Text(Formatters.maskedSignedCurrency(tx.amount, type: tx.type, isHidden: privacyMode))
-                .font(.body.weight(.semibold))
-                .monospacedDigit()
-                .foregroundStyle(tx.type == .expense ? Color.primary : Color.green)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(Formatters.maskedSignedCurrency(tx.netAmount, type: tx.type, isHidden: privacyMode))
+                    .font(.body.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(
+                        tx.isFullyRefunded
+                        ? Color.secondary
+                        : (tx.type == .expense ? Color.primary : Color.green)
+                    )
+                    .strikethrough(tx.isFullyRefunded, color: Color.secondary)
+
+                if tx.hasRefund {
+                    Text(privacyMode ? "已退款" : (tx.isFullyRefunded ? "已全额退款" : "已退 \(Formatters.currency(tx.effectiveRefunded))"))
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(Color.green)
+                        .monospacedDigit()
+                }
+            }
         }
         .padding(.vertical, 3)
     }
 
     private var emptyStateView: some View {
         EmptyStateView(
-            title: searchText.isEmpty ? "本月暂无账单" : "未找到匹配记录",
-            systemImage: searchText.isEmpty ? "tray" : "magnifyingglass",
-            description: searchText.isEmpty ? "点击右下角「+」开始记录第一笔收支" : "试试更换搜索关键词"
+            title: hasActiveFilter ? "未找到匹配记录" : "本月暂无账单",
+            systemImage: hasActiveFilter ? "magnifyingglass" : "tray",
+            description: hasActiveFilter ? "试试切换「全部时间」或更换筛选条件" : "点击右下角「+」开始记录第一笔收支"
         )
     }
 

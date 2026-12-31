@@ -69,7 +69,7 @@ struct CategoriesTabView: View {
     }
 
     private var totalAmount: Double {
-        scopedTransactions.reduce(0) { $0 + $1.amount }
+        scopedTransactions.reduce(0) { $0 + $1.netAmount }
     }
 
     private var visibleCategories: [Category] {
@@ -86,9 +86,9 @@ struct CategoriesTabView: View {
 
         let list = visibleCategories.map { cat -> CategorySummary in
             let items = grouped[cat.id] ?? []
-            let sum = items.reduce(0) { $0 + $1.amount }
+            let sum = items.reduce(0) { $0 + $1.netAmount }
             let ratio = totalAmount > 0 ? (sum / totalAmount) : 0
-            let monthSpent = (monthGrouped[cat.id] ?? []).reduce(0) { $0 + $1.amount }
+            let monthSpent = (monthGrouped[cat.id] ?? []).reduce(0) { $0 + $1.netAmount }
             return CategorySummary(
                 category: cat,
                 amount: sum,
@@ -503,7 +503,7 @@ struct CategoryTransactionsSheet: View {
     }
 
     private var total: Double {
-        transactions.reduce(0) { $0 + $1.amount }
+        transactions.reduce(0) { $0 + $1.netAmount }
     }
 
     var body: some View {
@@ -566,7 +566,7 @@ struct CategoryTransactionsSheet: View {
                                         .foregroundStyle(Color.secondary)
                                 }
                                 Spacer()
-                                Text(Formatters.signedCurrency(tx.amount, type: tx.type))
+                                Text(Formatters.signedCurrency(tx.netAmount, type: tx.type))
                                     .font(.body.weight(.semibold))
                                     .monospacedDigit()
                                     .foregroundStyle(tx.type == .expense ? Color.primary : Color.green)

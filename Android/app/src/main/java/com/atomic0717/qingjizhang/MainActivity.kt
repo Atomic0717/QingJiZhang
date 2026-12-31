@@ -1,14 +1,16 @@
 package com.atomic0717.qingjizhang
 
+import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.PieChart
@@ -16,8 +18,11 @@ import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.atomic0717.qingjizhang.data.*
 import com.atomic0717.qingjizhang.ui.*
@@ -42,14 +47,27 @@ private fun QingJiZhangRoot(repo: LedgerRepository) {
     // Shared modal states
     var showAddDialog by remember { mutableStateOf(false) }
     var editingTx by remember { mutableStateOf<Transaction?>(null) }
+    var duplicateTx by remember { mutableStateOf<Transaction?>(null) }
     var addPresetDate by remember { mutableStateOf<LocalDate?>(null) }
     var addPresetType by remember { mutableStateOf<TransactionType?>(null) }
     var addPresetCatId by remember { mutableStateOf<String?>(null) }
     var addPresetAccId by remember { mutableStateOf<String?>(null) }
     var showBudgetDialog by remember { mutableStateOf(false) }
+    var showTipsGuide by remember { mutableStateOf(false) }
 
-    // Backup import dialog state
+    // Backup & External Bill Import states
     var pendingImportJson by remember { mutableStateOf<String?>(null) }
+    var pendingBillPreview by remember { mutableStateOf<BillImportPreview?>(null) }
+
+    fun queryDisplayName(uri: Uri): String {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) return c.getString(idx) ?: "bill.csv"
+            }
+        }
+        return uri.lastPathSegment ?: "bill.csv"
+    }
 
     val csvExporter = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv")
@@ -94,6 +112,28 @@ private fun QingJiZhangRoot(repo: LedgerRepository) {
                 }
             } catch (e: Exception) {
                 Toast.makeText(context, "读取备份失败：${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val externalBillImporter = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                if (bytes != null && bytes.isNotEmpty()) {
+                    val filename = queryDisplayName(uri)
+                    pendingBillPreview = BillImporter.parse(
+                        bytes = bytes,
+                        filename = filename,
+                        categories = repo.categories,
+                        accounts = repo.accounts,
+                        existingTransactions = repo.transactions
+                    )
+                }
+            } catch (e: Exception) {
+                Toast.makeText(context, "解析失败：${e.message ?: "请确认文件为微信或支付宝官方账单"}", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -144,6 +184,7 @@ private fun QingJiZhangRoot(repo: LedgerRepository) {
                         repo = repo,
                         onOpenAdd = { presetDate ->
                             editingTx = null
+                            duplicateTx = null
                             addPresetDate = presetDate
                             addPresetType = null
                             addPresetCatId = null
@@ -152,6 +193,12 @@ private fun QingJiZhangRoot(repo: LedgerRepository) {
                         },
                         onEditTransaction = { tx ->
                             editingTx = tx
+                            duplicateTx = null
+                            showAddDialog = true
+                        },
+                        onDuplicateTransaction = { tx ->
+                            editingTx = null
+                            duplicateTx = tx
                             showAddDialog = true
                         },
                         onOpenBudgetEditor = { showBudgetDialog = true }
@@ -160,6 +207,7 @@ private fun QingJiZhangRoot(repo: LedgerRepository) {
                         repo = repo,
                         onQuickAddForAccount = { acc ->
                             editingTx = null
+                            duplicateTx = null
                             addPresetDate = null
                             addPresetType = null
                             addPresetCatId = null
@@ -168,6 +216,7 @@ private fun QingJiZhangRoot(repo: LedgerRepository) {
                         },
                         onEditTransaction = { tx ->
                             editingTx = tx
+                            duplicateTx = null
                             showAddDialog = true
                         }
                     )
@@ -175,10 +224,12 @@ private fun QingJiZhangRoot(repo: LedgerRepository) {
                         repo = repo,
                         onEditTransaction = { tx ->
                             editingTx = tx
+                            duplicateTx = null
                             showAddDialog = true
                         },
                         onQuickAddForCategory = { cat ->
                             editingTx = null
+                            duplicateTx = null
                             addPresetDate = null
                             addPresetType = cat.type
                             addPresetCatId = cat.id
@@ -189,9 +240,11 @@ private fun QingJiZhangRoot(repo: LedgerRepository) {
                     3 -> SettingsScreen(
                         repo = repo,
                         onOpenBudgetEditor = { showBudgetDialog = true },
+                        onOpenTipsGuide = { showTipsGuide = true },
                         onExportCsv = { csvExporter.launch("轻记账_${Formatters.fileDateTag()}.csv") },
                         onExportJson = { jsonExporter.launch("轻记账备份_${Formatters.fileDateTag()}.json") },
-                        onImportJson = { jsonImporter.launch(arrayOf("application/json", "*/*")) }
+                        onImportJson = { jsonImporter.launch(arrayOf("application/json", "*/*")) },
+                        onImportExternalBill = { externalBillImporter.launch(arrayOf("*/*")) }
                     )
                 }
             }
@@ -201,6 +254,7 @@ private fun QingJiZhangRoot(repo: LedgerRepository) {
             AddTransactionDialog(
                 repo = repo,
                 editingTransaction = editingTx,
+                duplicateFrom = duplicateTx,
                 initialDate = addPresetDate,
                 initialType = addPresetType,
                 initialCategoryId = addPresetCatId,
@@ -208,6 +262,7 @@ private fun QingJiZhangRoot(repo: LedgerRepository) {
                 onDismiss = {
                     showAddDialog = false
                     editingTx = null
+                    duplicateTx = null
                 }
             )
         }
@@ -217,6 +272,10 @@ private fun QingJiZhangRoot(repo: LedgerRepository) {
                 repo = repo,
                 onDismiss = { showBudgetDialog = false }
             )
+        }
+
+        if (showTipsGuide) {
+            TipsGuideDialog(onDismiss = { showTipsGuide = false })
         }
 
         pendingImportJson?.let { raw ->
@@ -245,6 +304,82 @@ private fun QingJiZhangRoot(repo: LedgerRepository) {
                         }
                         pendingImportJson = null
                     }) { Text("覆盖恢复", color = DangerRed) }
+                }
+            )
+        }
+
+        pendingBillPreview?.let { preview ->
+            var syncBalances by remember(preview) { mutableStateOf(false) }
+            AlertDialog(
+                onDismissRequest = { pendingBillPreview = null },
+                title = { Text("导入确认 · ${preview.source.label}", fontSize = 16.sp) },
+                text = {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("待导入新账单：${preview.newTransactions.size} 笔", fontWeight = FontWeight.SemiBold)
+                        if (preview.duplicateCount > 0) {
+                            Text("已自动跳过重复：${preview.duplicateCount} 笔", fontSize = 12.sp, color = WarnOrange)
+                        }
+                        if (preview.skippedCount > 0) {
+                            Text("已忽略不计收支/失败单：${preview.skippedCount} 笔", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(
+                            "本次支出 ${Formatters.currency(preview.totalExpense)} · 收入 ${Formatters.currency(preview.totalIncome)}",
+                            fontSize = 12.sp
+                        )
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("同步变动对应账户余额", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                Text("默认关闭，防止导入历史账单打乱当前余额", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(checked = syncBalances, onCheckedChange = { syncBalances = it })
+                        }
+
+                        if (preview.newTransactions.isNotEmpty()) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Text("前 ${minOf(6, preview.newTransactions.size)} 笔预览", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            preview.newTransactions.take(6).forEach { tx ->
+                                val cat = repo.categoryFor(tx.categoryId, tx.type)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        "${cat.name} · ${tx.note.ifBlank { Formatters.shortDate(tx.dateMillis) }}",
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        Formatters.signedCurrency(tx.amount, tx.type),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (tx.type == TransactionType.INCOME) PositiveGreen else MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = preview.newTransactions.isNotEmpty(),
+                        onClick = {
+                            val count = repo.importExternalTransactions(preview.newTransactions, syncBalances)
+                            Toast.makeText(context, "已成功导入 $count 笔${preview.source.label}记录", Toast.LENGTH_SHORT).show()
+                            pendingBillPreview = null
+                        }
+                    ) { Text("确认导入") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingBillPreview = null }) { Text("取消") }
                 }
             )
         }

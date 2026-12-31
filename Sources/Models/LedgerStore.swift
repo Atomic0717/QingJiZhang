@@ -21,8 +21,8 @@ enum LedgerPersistence {
                 payload.categories = Category.allDefaults
             }
 
-            // Lossless migration from v1/v2/v3 -> v4: add "生活费" income category if absent
-            if payload.version < 4 {
+            // Lossless migration from v1/v2/v3 -> v4/v5: add "生活费" income category if absent
+            if payload.version < 5 {
                 if !payload.categories.contains(where: { $0.id == Category.allowanceIncomeCategory.id || ($0.type == .income && $0.name == "生活费") }) {
                     if let salaryIdx = payload.categories.firstIndex(where: { $0.id == "inc_salary" }) {
                         payload.categories.insert(Category.allowanceIncomeCategory, at: salaryIdx + 1)
@@ -33,7 +33,7 @@ enum LedgerPersistence {
                 if payload.accounts.isEmpty {
                     payload.accounts = AssetAccount.defaultAccounts
                 }
-                payload.version = 4
+                payload.version = 5
                 savePayload(payload)
             }
 
@@ -93,7 +93,7 @@ enum LedgerPersistence {
         )
         payload.transactions.insert(tx, at: 0)
         payload.transactions.sort { $0.date > $1.date }
-        payload.version = 4
+        payload.version = 5
         payload.exportedAt = Date()
         savePayload(payload)
         return (tx, matchedCategory.name)
@@ -162,7 +162,7 @@ final class LedgerStore: ObservableObject {
 
     private func save() {
         let payload = BackupPayload(
-            version: 4,
+            version: 5,
             exportedAt: Date(),
             monthlyBudget: monthlyBudget,
             categories: categories,
@@ -241,7 +241,7 @@ final class LedgerStore: ObservableObject {
         if updateReminderDate {
             self.lastBackupDate = now
             let payload = BackupPayload(
-                version: 4,
+                version: 5,
                 exportedAt: now,
                 monthlyBudget: monthlyBudget,
                 categories: categories,
@@ -331,8 +331,13 @@ final class LedgerStore: ObservableObject {
 
     func deleteAccount(id: String) {
         accounts.removeAll { $0.id == id }
-        for i in transactions.indices where transactions[i].accountId == id {
-            transactions[i].accountId = nil
+        for i in transactions.indices {
+            if transactions[i].accountId == id {
+                transactions[i].accountId = nil
+            }
+            if transactions[i].refundAccountId == id {
+                transactions[i].refundAccountId = nil
+            }
         }
         for i in recurringRules.indices where recurringRules[i].accountId == id {
             recurringRules[i].accountId = nil
@@ -382,36 +387,126 @@ final class LedgerStore: ObservableObject {
         accounts[idx].balance = ((accounts[idx].balance + signed) * 100).rounded() / 100
     }
 
+    private func applyTransactionAccountImpact(_ tx: Transaction, sign: Double) {
+        applyAccountDelta(accountId: tx.accountId, type: tx.type, amount: tx.amount, multiplier: sign)
+        if tx.effectiveRefunded > 0 {
+            let refundTargetId = tx.refundAccountId ?? tx.accountId
+            applyAccountDelta(accountId: refundTargetId, type: .income, amount: tx.effectiveRefunded, multiplier: sign)
+        }
+    }
+
     // MARK: - Transactions CRUD
 
     func addTransaction(_ transaction: Transaction) {
         transactions.append(transaction)
         transactions.sort { $0.date > $1.date }
-        applyAccountDelta(accountId: transaction.accountId, type: transaction.type, amount: transaction.amount, multiplier: 1)
+        applyTransactionAccountImpact(transaction, sign: 1)
         save()
     }
 
     func updateTransaction(_ transaction: Transaction) {
         guard let index = transactions.firstIndex(where: { $0.id == transaction.id }) else { return }
         let old = transactions[index]
-        applyAccountDelta(accountId: old.accountId, type: old.type, amount: old.amount, multiplier: -1)
+        applyTransactionAccountImpact(old, sign: -1)
         transactions[index] = transaction
         transactions.sort { $0.date > $1.date }
-        applyAccountDelta(accountId: transaction.accountId, type: transaction.type, amount: transaction.amount, multiplier: 1)
+        applyTransactionAccountImpact(transaction, sign: 1)
+        if let oldReceipt = old.receiptImageName, oldReceipt != transaction.receiptImageName {
+            if !transactions.contains(where: { $0.receiptImageName == oldReceipt }) {
+                ReceiptImageStore.deleteImage(named: oldReceipt)
+            }
+        }
         save()
+    }
+
+    func recordRefund(for id: UUID, refundedAmount: Double, refundAccountId: String?) {
+        guard let index = transactions.firstIndex(where: { $0.id == id }) else { return }
+        var updated = transactions[index]
+        guard updated.type == .expense else { return }
+        let clamped = min(updated.amount, (max(0, refundedAmount) * 100).rounded() / 100)
+        updated.refundedAmount = clamped
+        updated.refundAccountId = clamped > 0 ? (refundAccountId ?? updated.accountId) : nil
+        updateTransaction(updated)
     }
 
     func deleteTransaction(id: UUID) {
         guard let index = transactions.firstIndex(where: { $0.id == id }) else { return }
         let old = transactions[index]
-        applyAccountDelta(accountId: old.accountId, type: old.type, amount: old.amount, multiplier: -1)
+        applyTransactionAccountImpact(old, sign: -1)
         transactions.remove(at: index)
+        if let oldReceipt = old.receiptImageName,
+           !transactions.contains(where: { $0.receiptImageName == oldReceipt }) {
+            ReceiptImageStore.deleteImage(named: oldReceipt)
+        }
         save()
     }
 
     func clearAllTransactions() {
+        for tx in transactions {
+            ReceiptImageStore.deleteImage(named: tx.receiptImageName)
+        }
         transactions.removeAll()
         save()
+    }
+
+    func importExternalTransactions(_ items: [Transaction], syncAccountBalances: Bool) -> Int {
+        guard !items.isEmpty else { return 0 }
+        transactions.append(contentsOf: items)
+        transactions.sort { $0.date > $1.date }
+        if syncAccountBalances {
+            for tx in items {
+                applyTransactionAccountImpact(tx, sign: 1)
+            }
+        }
+        save()
+        return items.count
+    }
+
+    // MARK: - Tags
+
+    var allTags: [String] {
+        var stats: [String: (count: Int, latest: Date)] = [:]
+        for tx in transactions {
+            for tag in tx.tags {
+                if let cur = stats[tag] {
+                    stats[tag] = (cur.count + 1, max(cur.latest, tx.date))
+                } else {
+                    stats[tag] = (1, tx.date)
+                }
+            }
+        }
+        return stats.sorted { lhs, rhs in
+            if lhs.value.count != rhs.value.count {
+                return lhs.value.count > rhs.value.count
+            }
+            return lhs.value.latest > rhs.value.latest
+        }.map { $0.key }
+    }
+
+    struct TagStat: Identifiable {
+        let tag: String
+        let expense: Double
+        let income: Double
+        let count: Int
+        var id: String { tag }
+    }
+
+    func tagStats(in list: [Transaction]) -> [TagStat] {
+        var map: [String: (expense: Double, income: Double, count: Int)] = [:]
+        for tx in list {
+            for tag in tx.tags {
+                var cur = map[tag] ?? (0, 0, 0)
+                if tx.type == .expense {
+                    cur.expense += tx.netAmount
+                } else {
+                    cur.income += tx.netAmount
+                }
+                cur.count += 1
+                map[tag] = cur
+            }
+        }
+        return map.map { TagStat(tag: $0.key, expense: $0.value.expense, income: $0.value.income, count: $0.value.count) }
+            .sorted { ($0.expense + $0.income) > ($1.expense + $1.income) }
     }
 
     // MARK: - Frequent Note Chips
@@ -697,17 +792,39 @@ final class LedgerStore: ObservableObject {
     // MARK: - Queries
 
     func transactions(inMonth monthDate: Date, searchText: String = "") -> [Transaction] {
+        filteredTransactions(month: monthDate, searchText: searchText)
+    }
+
+    func filteredTransactions(
+        month: Date?,
+        searchText: String = "",
+        type: TransactionType? = nil,
+        categoryId: String? = nil,
+        accountId: String? = nil,
+        tag: String? = nil
+    ) -> [Transaction] {
         let calendar = Calendar.current
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 
         return transactions.filter { item in
-            guard calendar.isDate(item.date, equalTo: monthDate, toGranularity: .month) else {
+            if let monthDate = month,
+               !calendar.isDate(item.date, equalTo: monthDate, toGranularity: .month) {
                 return false
             }
+            if let type, item.type != type { return false }
+            if let categoryId, item.categoryId != categoryId { return false }
+            if let accountId, item.accountId != accountId { return false }
+            if let tag, !item.tags.contains(tag) { return false }
+
             if query.isEmpty { return true }
             let catName = category(for: item.categoryId, type: item.type).name.lowercased()
             let accName = account(for: item.accountId)?.name.lowercased() ?? ""
-            return item.note.lowercased().contains(query) || catName.contains(query) || accName.contains(query)
+            let tagsText = item.tags.joined(separator: " ").lowercased()
+            return item.note.lowercased().contains(query)
+                || catName.contains(query)
+                || accName.contains(query)
+                || tagsText.contains(query)
+                || ("#\(tagsText)").contains(query)
         }
     }
 
@@ -717,7 +834,7 @@ final class LedgerStore: ObservableObject {
     }
 
     func total(for type: TransactionType, in list: [Transaction]) -> Double {
-        list.filter { $0.type == type }.reduce(0) { $0 + $1.amount }
+        list.filter { $0.type == type }.reduce(0) { $0 + $1.netAmount }
     }
 
     struct DailyGroup: Identifiable {
@@ -726,11 +843,11 @@ final class LedgerStore: ObservableObject {
         var id: Date { date }
 
         var expenseTotal: Double {
-            items.filter { $0.type == .expense }.reduce(0) { $0 + $1.amount }
+            items.filter { $0.type == .expense }.reduce(0) { $0 + $1.netAmount }
         }
 
         var incomeTotal: Double {
-            items.filter { $0.type == .income }.reduce(0) { $0 + $1.amount }
+            items.filter { $0.type == .income }.reduce(0) { $0 + $1.netAmount }
         }
     }
 
@@ -746,7 +863,7 @@ final class LedgerStore: ObservableObject {
     // MARK: - Export & Import
 
     func generateCSV() -> String {
-        var lines: [String] = ["\u{FEFF}日期,类型,分类,账户,金额,备注"]
+        var lines: [String] = ["\u{FEFF}日期,类型,分类,账户,金额,已退款,净金额,标签,备注"]
         let sorted = transactions.sorted { $0.date > $1.date }
         for item in sorted {
             let dateStr = Formatters.csvDateFormatter.string(from: item.date)
@@ -754,8 +871,11 @@ final class LedgerStore: ObservableObject {
             let catStr = escapeCSV(category(for: item.categoryId, type: item.type).name)
             let accStr = escapeCSV(account(for: item.accountId)?.name ?? "")
             let amountStr = String(format: "%.2f", item.amount)
+            let refundStr = item.hasRefund ? String(format: "%.2f", item.effectiveRefunded) : ""
+            let netStr = String(format: "%.2f", item.netAmount)
+            let tagStr = escapeCSV(item.tags.map { "#\($0)" }.joined(separator: " "))
             let noteStr = escapeCSV(item.note)
-            lines.append("\(dateStr),\(typeStr),\(catStr),\(accStr),\(amountStr),\(noteStr)")
+            lines.append("\(dateStr),\(typeStr),\(catStr),\(accStr),\(amountStr),\(refundStr),\(netStr),\(tagStr),\(noteStr)")
         }
         return lines.joined(separator: "\n")
     }
@@ -770,7 +890,7 @@ final class LedgerStore: ObservableObject {
 
     func generateBackupJSON() -> String {
         let payload = BackupPayload(
-            version: 4,
+            version: 5,
             exportedAt: Date(),
             monthlyBudget: monthlyBudget,
             categories: categories,

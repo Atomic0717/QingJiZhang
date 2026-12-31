@@ -444,10 +444,17 @@ struct AccountDetailSheet: View {
 
                                 Spacer()
 
-                                Text(Formatters.maskedSignedCurrency(tx.amount, type: tx.type, isHidden: privacyMode))
-                                    .font(.subheadline.weight(.semibold))
-                                    .monospacedDigit()
-                                    .foregroundStyle(tx.type == .expense ? Color.primary : Color.green)
+                                VStack(alignment: .trailing, spacing: 2) {
+                                    Text(Formatters.maskedSignedCurrency(tx.netAmount, type: tx.type, isHidden: privacyMode))
+                                        .font(.subheadline.weight(.semibold))
+                                        .monospacedDigit()
+                                        .foregroundStyle(tx.isFullyRefunded ? Color.secondary : (tx.type == .expense ? Color.primary : Color.green))
+                                    if tx.hasRefund {
+                                        Text(privacyMode ? "已退款" : "已退 \(Formatters.currency(tx.effectiveRefunded))")
+                                            .font(.caption2)
+                                            .foregroundStyle(Color.green)
+                                    }
+                                }
                             }
                             .contentShape(Rectangle())
                             .onTapGesture { editingTransaction = tx }

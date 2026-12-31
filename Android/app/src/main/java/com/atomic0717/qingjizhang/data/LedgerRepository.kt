@@ -1,6 +1,9 @@
 package com.atomic0717.qingjizhang.data
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -9,15 +12,19 @@ import androidx.compose.runtime.setValue
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.time.Instant
+import java.io.FileOutputStream
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import java.util.UUID
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 class LedgerRepository(context: Context) {
     private val appContext = context.applicationContext
     private val dataFile = File(appContext.filesDir, "qingjizhang_data.json")
+    private val receiptsDir = File(appContext.filesDir, "receipts").apply { mkdirs() }
     private val prefs = appContext.getSharedPreferences("qingjizhang_prefs", Context.MODE_PRIVATE)
 
     var transactions by mutableStateOf<List<Transaction>>(emptyList())
@@ -107,33 +114,125 @@ class LedgerRepository(context: Context) {
         }
     }
 
+    // MARK: - Receipt Image Storage
+
+    fun saveCompressedReceipt(uri: Uri): String? {
+        return try {
+            val rawBytes = appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+            val bitmap = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) ?: return null
+            val maxDim = 1200f
+            val largest = max(bitmap.width, bitmap.height).toFloat()
+            val scaled = if (largest > maxDim && largest > 0f) {
+                val scale = maxDim / largest
+                Bitmap.createScaledBitmap(
+                    bitmap,
+                    (bitmap.width * scale).roundToInt().coerceAtLeast(1),
+                    (bitmap.height * scale).roundToInt().coerceAtLeast(1),
+                    true
+                )
+            } else {
+                bitmap
+            }
+            val filename = "${UUID.randomUUID()}.jpg"
+            val outFile = File(receiptsDir, filename)
+            FileOutputStream(outFile).use { fos ->
+                scaled.compress(Bitmap.CompressFormat.JPEG, 68, fos)
+            }
+            if (scaled !== bitmap) scaled.recycle()
+            bitmap.recycle()
+            filename
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun loadReceiptBitmap(filename: String?): Bitmap? {
+        if (filename.isNullOrBlank()) return null
+        val file = File(receiptsDir, filename)
+        if (!file.exists()) return null
+        return try {
+            BitmapFactory.decodeFile(file.absolutePath)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun deleteReceiptFile(filename: String?) {
+        if (filename.isNullOrBlank()) return
+        try {
+            File(receiptsDir, filename).delete()
+        } catch (_: Exception) {
+        }
+    }
+
     // MARK: - Transactions CRUD
 
     fun addTransaction(tx: Transaction) {
-        transactions = (transactions + tx).sortedByDescending { it.dateMillis }
-        applyAccountDelta(tx.accountId, tx.type, tx.amount, 1.0)
+        val clean = tx.copy(
+            amount = roundMoney(tx.amount.coerceAtLeast(0.0)),
+            tags = Transaction.normalizeTags(tx.tags)
+        )
+        transactions = (transactions + clean).sortedByDescending { it.dateMillis }
+        applyTransactionAccountImpact(clean, 1.0)
         saveToDisk()
     }
 
     fun updateTransaction(updated: Transaction) {
         val old = transactions.firstOrNull { it.id == updated.id } ?: return
-        applyAccountDelta(old.accountId, old.type, old.amount, -1.0)
-        transactions = transactions.map { if (it.id == updated.id) updated else it }
+        val clean = updated.copy(
+            amount = roundMoney(updated.amount.coerceAtLeast(0.0)),
+            refundedAmount = if (updated.type == TransactionType.EXPENSE) {
+                roundMoney(updated.refundedAmount.coerceIn(0.0, updated.amount))
+            } else 0.0,
+            refundAccountId = if (updated.type == TransactionType.EXPENSE && updated.refundedAmount > 0.001) {
+                updated.refundAccountId
+            } else null,
+            tags = Transaction.normalizeTags(updated.tags)
+        )
+        applyTransactionAccountImpact(old, -1.0)
+        transactions = transactions.map { if (it.id == clean.id) clean else it }
             .sortedByDescending { it.dateMillis }
-        applyAccountDelta(updated.accountId, updated.type, updated.amount, 1.0)
+        applyTransactionAccountImpact(clean, 1.0)
+        if (old.receiptImageName != null && old.receiptImageName != clean.receiptImageName) {
+            if (transactions.none { it.receiptImageName == old.receiptImageName }) {
+                deleteReceiptFile(old.receiptImageName)
+            }
+        }
         saveToDisk()
+    }
+
+    fun recordRefund(id: String, refundedAmount: Double, refundAccountId: String?) {
+        val old = transactions.firstOrNull { it.id == id } ?: return
+        if (old.type != TransactionType.EXPENSE) return
+        val clamped = roundMoney(refundedAmount.coerceIn(0.0, old.amount))
+        val targetAcc = if (clamped > 0.001) (refundAccountId ?: old.accountId) else null
+        updateTransaction(old.copy(refundedAmount = clamped, refundAccountId = targetAcc))
     }
 
     fun deleteTransaction(id: String) {
         val old = transactions.firstOrNull { it.id == id } ?: return
-        applyAccountDelta(old.accountId, old.type, old.amount, -1.0)
+        applyTransactionAccountImpact(old, -1.0)
         transactions = transactions.filterNot { it.id == id }
+        if (old.receiptImageName != null && transactions.none { it.receiptImageName == old.receiptImageName }) {
+            deleteReceiptFile(old.receiptImageName)
+        }
         saveToDisk()
     }
 
     fun clearAllTransactions() {
+        transactions.forEach { deleteReceiptFile(it.receiptImageName) }
         transactions = emptyList()
         saveToDisk()
+    }
+
+    fun importExternalTransactions(items: List<Transaction>, syncAccountBalances: Boolean): Int {
+        if (items.isEmpty()) return 0
+        transactions = (transactions + items).sortedByDescending { it.dateMillis }
+        if (syncAccountBalances) {
+            items.forEach { applyTransactionAccountImpact(it, 1.0) }
+        }
+        saveToDisk()
+        return items.size
     }
 
     private fun applyAccountDelta(accountId: String?, type: TransactionType, amount: Double, multiplier: Double) {
@@ -142,6 +241,47 @@ class LedgerRepository(context: Context) {
         accounts = accounts.map { acc ->
             if (acc.id == accountId) acc.copy(balance = roundMoney(acc.balance + delta)) else acc
         }
+    }
+
+    private fun applyTransactionAccountImpact(tx: Transaction, sign: Double) {
+        applyAccountDelta(tx.accountId, tx.type, tx.amount, sign)
+        if (tx.effectiveRefunded > 0.001) {
+            val refundTarget = tx.refundAccountId ?: tx.accountId
+            applyAccountDelta(refundTarget, TransactionType.INCOME, tx.effectiveRefunded, sign)
+        }
+    }
+
+    // MARK: - Tags
+
+    val allTags: List<String>
+        get() {
+            val stats = mutableMapOf<String, Pair<Int, Long>>()
+            for (tx in transactions) {
+                for (tag in tx.tags) {
+                    val cur = stats[tag]
+                    stats[tag] = if (cur == null) 1 to tx.dateMillis else (cur.first + 1) to maxOf(cur.second, tx.dateMillis)
+                }
+            }
+            return stats.entries
+                .sortedWith(compareByDescending<Map.Entry<String, Pair<Int, Long>>> { it.value.first }.thenByDescending { it.value.second })
+                .map { it.key }
+        }
+
+    fun tagStats(list: List<Transaction>): List<TagStat> {
+        val map = mutableMapOf<String, Triple<Double, Double, Int>>()
+        for (tx in list) {
+            for (tag in tx.tags) {
+                val cur = map[tag] ?: Triple(0.0, 0.0, 0)
+                map[tag] = if (tx.type == TransactionType.EXPENSE) {
+                    Triple(cur.first + tx.netAmount, cur.second, cur.third + 1)
+                } else {
+                    Triple(cur.first, cur.second + tx.netAmount, cur.third + 1)
+                }
+            }
+        }
+        return map.entries
+            .map { TagStat(it.key, roundMoney(it.value.first), roundMoney(it.value.second), it.value.third) }
+            .sortedByDescending { it.expense + it.income }
     }
 
     // MARK: - Asset Accounts & Transfers
@@ -190,7 +330,12 @@ class LedgerRepository(context: Context) {
 
     fun deleteAccount(id: String) {
         accounts = accounts.filterNot { it.id == id }
-        transactions = transactions.map { if (it.accountId == id) it.copy(accountId = null) else it }
+        transactions = transactions.map { tx ->
+            var t = tx
+            if (t.accountId == id) t = t.copy(accountId = null)
+            if (t.refundAccountId == id) t = t.copy(refundAccountId = null)
+            t
+        }
         recurringRules = recurringRules.map { if (it.accountId == id) it.copy(accountId = null) else it }
         transfers = transfers.filterNot { it.fromAccountId == id || it.toAccountId == id }
         saveToDisk()
@@ -434,15 +579,33 @@ class LedgerRepository(context: Context) {
         return if (remaining > 0) remaining / remainingDays else 0.0
     }
 
-    fun transactionsInMonth(month: YearMonth, search: String = ""): List<Transaction> {
+    fun transactionsInMonth(month: YearMonth, search: String = ""): List<Transaction> =
+        filteredTransactions(month = month, search = search)
+
+    fun filteredTransactions(
+        month: YearMonth?,
+        search: String = "",
+        type: TransactionType? = null,
+        categoryId: String? = null,
+        accountId: String? = null,
+        tag: String? = null
+    ): List<Transaction> {
         val q = search.trim().lowercase()
         return transactions.filter { tx ->
-            val ym = YearMonth.from(Formatters.localDate(tx.dateMillis))
-            if (ym != month) return@filter false
+            if (month != null && YearMonth.from(Formatters.localDate(tx.dateMillis)) != month) return@filter false
+            if (type != null && tx.type != type) return@filter false
+            if (categoryId != null && tx.categoryId != categoryId) return@filter false
+            if (accountId != null && tx.accountId != accountId) return@filter false
+            if (tag != null && tag !in tx.tags) return@filter false
             if (q.isEmpty()) return@filter true
             val catName = categoryFor(tx.categoryId, tx.type).name.lowercase()
             val accName = accountFor(tx.accountId)?.name?.lowercase().orEmpty()
-            tx.note.lowercase().contains(q) || catName.contains(q) || accName.contains(q)
+            val tagsText = tx.tags.joinToString(" ").lowercase()
+            tx.note.lowercase().contains(q)
+                || catName.contains(q)
+                || accName.contains(q)
+                || tagsText.contains(q)
+                || "#$tagsText".contains(q)
         }
     }
 
@@ -468,14 +631,17 @@ class LedgerRepository(context: Context) {
     // MARK: - CSV & iOS-Compatible JSON Backup/Restore
 
     fun generateCsv(): String {
-        val sb = StringBuilder("\uFEFF日期,类型,分类,账户,金额,备注\n")
+        val sb = StringBuilder("\uFEFF日期,类型,分类,账户,金额,已退款,净金额,标签,备注\n")
         for (tx in transactions.sortedByDescending { it.dateMillis }) {
             val dateStr = Formatters.csvDate(tx.dateMillis)
             val catStr = escapeCsv(categoryFor(tx.categoryId, tx.type).name)
             val accStr = escapeCsv(accountFor(tx.accountId)?.name.orEmpty())
             val amtStr = String.format(java.util.Locale.US, "%.2f", tx.amount)
+            val refStr = if (tx.hasRefund) String.format(java.util.Locale.US, "%.2f", tx.effectiveRefunded) else ""
+            val netStr = String.format(java.util.Locale.US, "%.2f", tx.netAmount)
+            val tagStr = escapeCsv(tx.tags.joinToString(" ") { "#$it" })
             val noteStr = escapeCsv(tx.note)
-            sb.append("$dateStr,${tx.type.title},$catStr,$accStr,$amtStr,$noteStr\n")
+            sb.append("$dateStr,${tx.type.title},$catStr,$accStr,$amtStr,$refStr,$netStr,$tagStr,$noteStr\n")
         }
         return sb.toString()
     }
@@ -488,7 +654,7 @@ class LedgerRepository(context: Context) {
     fun buildBackupJson(markBackupNow: Boolean = true): String {
         val now = System.currentTimeMillis()
         val root = JSONObject()
-        root.put("version", 4)
+        root.put("version", 5)
         root.put("exportedAt", Formatters.toIso8601(now))
         root.put("monthlyBudget", monthlyBudget)
         val backupTs = if (markBackupNow) now else lastBackupMillis
@@ -535,6 +701,17 @@ class LedgerRepository(context: Context) {
                 if (t.accountId != null) put("accountId", t.accountId)
                 put("note", t.note)
                 put("date", Formatters.toIso8601(t.dateMillis))
+                if (t.effectiveRefunded > 0.001) {
+                    put("refundedAmount", t.effectiveRefunded)
+                    if (t.refundAccountId != null) put("refundAccountId", t.refundAccountId)
+                }
+                if (t.tags.isNotEmpty()) {
+                    val tagsArr = JSONArray()
+                    t.tags.forEach { tagsArr.put(it) }
+                    put("tags", tagsArr)
+                }
+                if (!t.receiptImageName.isNullOrBlank()) put("receiptImageName", t.receiptImageName)
+                if (!t.externalOrderId.isNullOrBlank()) put("externalOrderId", t.externalOrderId)
             })
         }
         root.put("transactions", txArr)
@@ -645,15 +822,36 @@ class LedgerRepository(context: Context) {
             for (i in 0 until txArr.length()) {
                 val o = txArr.getJSONObject(i)
                 val accId = if (o.has("accountId") && !o.isNull("accountId")) o.optString("accountId").ifBlank { null } else null
+                val refAccId = if (o.has("refundAccountId") && !o.isNull("refundAccountId")) o.optString("refundAccountId").ifBlank { null } else null
+                val receiptName = if (o.has("receiptImageName") && !o.isNull("receiptImageName")) o.optString("receiptImageName").ifBlank { null } else null
+                val orderId = if (o.has("externalOrderId") && !o.isNull("externalOrderId")) o.optString("externalOrderId").ifBlank { null } else null
+                val tagsList = mutableListOf<String>()
+                val tagsArr = o.optJSONArray("tags")
+                if (tagsArr != null) {
+                    for (j in 0 until tagsArr.length()) {
+                        val tStr = tagsArr.optString(j)
+                        if (!tStr.isNullOrBlank()) tagsList.add(tStr)
+                    }
+                }
+                val txType = TransactionType.fromRaw(o.optString("type"))
+                val amt = roundMoney(o.optDouble("amount", 0.0).coerceAtLeast(0.0))
+                val refAmt = if (txType == TransactionType.EXPENSE) {
+                    roundMoney(o.optDouble("refundedAmount", 0.0).coerceIn(0.0, amt))
+                } else 0.0
                 txList.add(
                     Transaction(
                         id = o.getString("id"),
-                        amount = o.optDouble("amount", 0.0),
-                        type = TransactionType.fromRaw(o.optString("type")),
+                        amount = amt,
+                        type = txType,
                         categoryId = o.optString("categoryId", "exp_other"),
                         accountId = accId,
                         note = o.optString("note", ""),
-                        dateMillis = Formatters.fromIso8601(o.optString("date")) ?: System.currentTimeMillis()
+                        dateMillis = Formatters.fromIso8601(o.optString("date")) ?: System.currentTimeMillis(),
+                        refundedAmount = refAmt,
+                        refundAccountId = if (refAmt > 0.001) refAccId else null,
+                        tags = Transaction.normalizeTags(tagsList),
+                        receiptImageName = receiptName,
+                        externalOrderId = orderId
                     )
                 )
             }

@@ -12,6 +12,7 @@ struct TransactionDraft: Identifiable {
     var note: String
     var rawOCRText: String
     var sourceLabel: String
+    var receiptImageData: Data? = nil
 }
 
 @MainActor
@@ -53,7 +54,9 @@ enum PaymentScreenshotParser {
         accounts: [AssetAccount]
     ) async -> TransactionDraft {
         let lines = await recognizeLines(from: imageData)
-        return parseLines(lines, categories: categories, accounts: accounts, sourcePrefix: "已从截图识别")
+        var draft = parseLines(lines, categories: categories, accounts: accounts, sourcePrefix: "已从截图识别")
+        draft.receiptImageData = imageData
+        return draft
     }
 
     private static func parseLines(
@@ -340,7 +343,7 @@ enum PaymentScreenshotParser {
 
     // MARK: - Smart Account Matching
 
-    private static func matchAccount(fullText: String, accounts: [AssetAccount]) -> String? {
+    static func matchAccount(fullText: String, accounts: [AssetAccount]) -> String? {
         guard !accounts.isEmpty else { return nil }
         let lower = fullText.lowercased()
 
@@ -367,7 +370,7 @@ enum PaymentScreenshotParser {
 
     // MARK: - Smart Category Matching
 
-    private static func matchCategory(
+    static func matchCategory(
         merchant: String,
         fullText: String,
         type: TransactionType,

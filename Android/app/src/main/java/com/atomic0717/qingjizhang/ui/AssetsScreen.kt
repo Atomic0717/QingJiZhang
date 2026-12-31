@@ -388,12 +388,21 @@ private fun AccountDetailDialog(
                                 Text(tx.note.ifBlank { cat.name }, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                                 Text("${cat.name} · ${Formatters.shortDate(tx.dateMillis)}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Text(
-                                Formatters.maskedSignedCurrency(tx.amount, tx.type, repo.privacyMode),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (tx.type == TransactionType.INCOME) PositiveGreen else MaterialTheme.colorScheme.onSurface
-                            )
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    Formatters.maskedSignedCurrency(tx.netAmount, tx.type, repo.privacyMode),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (tx.isFullyRefunded) MaterialTheme.colorScheme.onSurfaceVariant else if (tx.type == TransactionType.INCOME) PositiveGreen else MaterialTheme.colorScheme.onSurface
+                                )
+                                if (tx.hasRefund) {
+                                    Text(
+                                        if (repo.privacyMode) "已退款" else "已退 ${Formatters.currency(tx.effectiveRefunded)}",
+                                        fontSize = 10.sp,
+                                        color = PositiveGreen
+                                    )
+                                }
+                            }
                         }
                     }
                 }
