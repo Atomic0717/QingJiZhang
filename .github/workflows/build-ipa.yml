@@ -19,7 +19,7 @@ jobs:
 
     steps:
       - name: 检出代码
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: 读取版本号
         id: version
@@ -29,13 +29,13 @@ jobs:
           echo "Current Version: v$VERSION"
 
       - name: 配置 JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
 
       - name: 配置 Gradle 8.7
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "8.7"
 
@@ -73,7 +73,7 @@ jobs:
           ls -lh "$APK_NAME"
 
       - name: 上传 Android APK 产物
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: QingJiZhang-v${{ steps.version.outputs.app_version }}-APK
           path: QingJiZhang-v${{ steps.version.outputs.app_version }}.apk
@@ -87,7 +87,7 @@ jobs:
 
     steps:
       - name: 检出代码
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: 查看 Xcode 版本
         run: xcodebuild -version
@@ -136,7 +136,7 @@ jobs:
           ls -lh "$IPA_NAME"
 
       - name: 上传 iOS IPA 产物
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: QingJiZhang-v${{ steps.version.outputs.app_version }}-IPA
           path: QingJiZhang-v${{ steps.version.outputs.app_version }}.ipa
@@ -150,7 +150,7 @@ jobs:
 
     steps:
       - name: 检出代码
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: 读取版本号
         id: version
@@ -159,7 +159,7 @@ jobs:
           echo "app_version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: 汇总双端安装包
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: release-assets
           merge-multiple: true
@@ -168,25 +168,19 @@ jobs:
         run: ls -lh release-assets
 
       - name: 按版本号独立发布（保留所有历史版本）
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ steps.version.outputs.app_version }}
           name: 轻记账 v${{ steps.version.outputs.app_version }}（iOS + Android 双端版）
           body: |
             **双端支持与安装方式**：
             - **iOS 版 (`QingJiZhang-v${{ steps.version.outputs.app_version }}.ipa`)**：支持 **iOS 16+**，兼容 **巨魔（TrollStore）永久安装** 及高版本 iOS **侧载安装**（SideStore / AltStore / Sideloadly），覆盖安装无损保留数据。
-            - **Android 版 (`QingJiZhang-v${{ steps.version.outputs.app_version }}.apk`)**：支持 **Android 8.0+**，纯原生 Kotlin + Jetpack Compose 打造，直接安装即可使用、永不掉签。
+            - **Android 版 (`QingJiZhang-v${{ steps.version.outputs.app_version }}.apk`)**：支持 **Android 8.0+**，纯原生 Kotlin + Jetpack Compose 打造，采用固定签名密钥，可直接覆盖安装、永不掉签。
 
             ### v${{ steps.version.outputs.app_version }} 更新亮点（iOS + Android 双端同步）
-            - **退款 / 报销冲抵**：任意支出账单支持全额或部分退款/报销，自动加回对应账户余额，统计/预算/日历全部按净支出计算，不再虚增收支
-            - **跨月全局搜索 & 多条件筛选**：明细页支持切换「仅本月 / 全部时间」，按收支类型、分类、资金账户与 `#标签` 组合筛选并实时汇总总笔数与金额
-            - **轻量 `#标签` 系统**：记账可选打标签（如 `#云南游` `#装修`），统计页在有标签数据时自动展示「#标签 花销汇总」并支持点击下钻
-            - **年度统计总览升级**：统计页「按年」模式新增全年收支总览卡片（全年支出 / 全年收入 / 全年净结余与结余率）+ 12 个月趋势柱状图与年度 Top 5
-            - **账单「再记一笔」**：iOS 右滑/长按、Android 长按账单即可一键复用金额、分类、账户、备注和标签，0.5 秒完成复购记账
-            - **微信 / 支付宝官方账单导入**：支持微信新版 `.xlsx` / `.csv` 与支付宝 `.csv`（自动兼容 GBK 编码），自动按订单号去重、按商户智能归类、默认不改动已校准账户余额
-            - **账单附带小票 / 凭证图**：支持相册选图并自动本地压缩留存，明细可全屏查看大图，删账单自动清理本地图片
-            - **内置「使用提示」说明书**：设置页新增仿 Apple「提示」风格图文指南，7 组精选技巧 3 分钟上手全部隐藏功能
-            - **Android 永久固定签名支持**：支持通过 GitHub Secret 配置永久签名密钥，后续安卓版升级可直接覆盖安装、无损保留全部数据
-            - **双端严格同步发版 & JSON v5 互通**：iOS 与 Android 全部编译成功才统一发布 Release，旧版 JSON v1–v4 备份 100% 无损兼容
+            - **沉浸主题换肤升级（按钮 + 质感渐变总览卡 + 柔和页面底色）**：切换 6 套主题色（经典蓝、松石绿、森林绿、暖琥珀、珊瑚红、极简墨）时，明细「本月支出」、资产「净资产」、统计「月度/年度总览」大卡片同步切换主题渐变质感，全站主按钮、选中胶囊与页面柔和背景底色全面联动，浅色与深色模式均已精调对比度
+            - **修复「新增资金账户」负债开关冲突**：移除切换账户类型到「信用/负债」时自动改写负债状态的冲突逻辑，改为完全由下方开关手动掌控；开关文案修正为更直白的 **「计为负债（欠款）」**（开启后输入 `-¥ 当前欠款金额`）
+            - **修复设置页「使用提示」图标配色**：取消固定暖琥珀色，设置页灯泡图标及「使用提示」欢迎卡片角标现在完整跟随当前主题色联动
+            - **构建流水线升级**：升级 GitHub Actions 插件至 Node.js 24 原生版本，消除构建黄色弃用提示，继续严格保持双端同步发布
           files: release-assets/*
           make_latest: true
