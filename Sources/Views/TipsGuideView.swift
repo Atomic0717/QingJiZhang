@@ -19,9 +19,14 @@ struct TipGuideTopic: Identifiable {
 
 struct TipsGuideView: View {
     @AppStorage("themeColor") private var themeColorRaw: String = ThemeColorOption.blue.rawValue
+    @AppStorage("themeStyle") private var themeStyleRaw: String = ThemeStyle.immersive.rawValue
+
+    private var themeStyle: ThemeStyle {
+        ThemeStyle(rawValue: themeStyleRaw) ?? .immersive
+    }
 
     private var currentTheme: ThemeColorOption {
-        ThemeColorOption(rawValue: themeColorRaw) ?? .blue
+        ThemeColorOption.resolved(raw: themeColorRaw, style: themeStyle)
     }
 
     private var themeAccent: Color {
@@ -149,7 +154,7 @@ struct TipsGuideView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
         }
-        .background(currentTheme.pageBackground)
+        .background(currentTheme.effectivePageBackground(style: themeStyle))
         .navigationTitle("使用提示")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -158,12 +163,18 @@ struct TipsGuideView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(currentTheme.heroGradient)
-                        .frame(width: 50, height: 50)
+                    if themeStyle == .immersive {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(currentTheme.heroGradient)
+                            .frame(width: 50, height: 50)
+                    } else {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(currentTheme.buttonColor)
+                            .frame(width: 50, height: 50)
+                    }
                     Image(systemName: "lightbulb.fill")
                         .font(.title2.weight(.semibold))
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(currentTheme.onButtonColor)
                 }
 
                 VStack(alignment: .leading, spacing: 3) {
@@ -245,10 +256,15 @@ struct TipsGuideView: View {
 
 struct TipGuideDetailView: View {
     @AppStorage("themeColor") private var themeColorRaw: String = ThemeColorOption.blue.rawValue
+    @AppStorage("themeStyle") private var themeStyleRaw: String = ThemeStyle.immersive.rawValue
     let topic: TipGuideTopic
 
+    private var themeStyle: ThemeStyle {
+        ThemeStyle(rawValue: themeStyleRaw) ?? .immersive
+    }
+
     private var currentTheme: ThemeColorOption {
-        ThemeColorOption(rawValue: themeColorRaw) ?? .blue
+        ThemeColorOption.resolved(raw: themeColorRaw, style: themeStyle)
     }
 
     var body: some View {
@@ -327,7 +343,7 @@ struct TipGuideDetailView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
         }
-        .background(currentTheme.pageBackground)
+        .background(currentTheme.effectivePageBackground(style: themeStyle))
         .navigationTitle(topic.title)
         .navigationBarTitleDisplayMode(.inline)
     }

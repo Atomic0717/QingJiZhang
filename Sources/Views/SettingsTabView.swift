@@ -5,12 +5,17 @@ struct SettingsTabView: View {
     @EnvironmentObject private var store: LedgerStore
     @AppStorage("appearanceMode") private var appearanceModeRaw: String = AppearanceMode.system.rawValue
     @AppStorage("themeColor") private var themeColorRaw: String = ThemeColorOption.blue.rawValue
+    @AppStorage("themeStyle") private var themeStyleRaw: String = ThemeStyle.immersive.rawValue
     @AppStorage("backupReminderDays") private var backupReminderDays: Int = BackupReminderInterval.biweekly.rawValue
 
     @State private var showBudgetSheet = false
 
+    private var themeStyle: ThemeStyle {
+        ThemeStyle(rawValue: themeStyleRaw) ?? .immersive
+    }
+
     private var currentTheme: ThemeColorOption {
-        ThemeColorOption(rawValue: themeColorRaw) ?? .blue
+        ThemeColorOption.resolved(raw: themeColorRaw, style: themeStyle)
     }
 
     private var themeAccent: Color {
@@ -31,7 +36,7 @@ struct SettingsTabView: View {
     var body: some View {
         NavigationStack {
             List {
-                // Budget, Recurring & Shortcuts
+                // Budget & Recurring
                 Section("账本配置") {
                     Button {
                         showBudgetSheet = true
@@ -66,7 +71,10 @@ struct SettingsTabView: View {
                                 .foregroundStyle(Color.secondary)
                         }
                     }
+                }
 
+                // Lab: Shortcuts & Tips Guide
+                Section("实验室") {
                     NavigationLink {
                         ShortcutsGuideView()
                     } label: {
@@ -113,62 +121,25 @@ struct SettingsTabView: View {
                     }
                 }
 
-                // Appearance & Theme Color
-                Section("外观与主题") {
-                    Picker("外观模式", selection: $appearanceModeRaw) {
-                        ForEach(AppearanceMode.allCases) { mode in
-                            Text(mode.title).tag(mode.rawValue)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-
-                    VStack(alignment: .leading, spacing: 10) {
+                // Appearance & Theme Dedicated Subpage Entry
+                Section("个性化") {
+                    NavigationLink {
+                        AppearanceThemeView()
+                    } label: {
                         HStack {
-                            Text("主题色彩")
+                            Label {
+                                Text("外观与主题")
+                                    .foregroundStyle(Color.primary)
+                            } icon: {
+                                Image(systemName: "paintbrush.fill")
+                                    .foregroundStyle(themeAccent)
+                            }
+                            Spacer()
+                            Text("\(themeStyle.title) · \(currentTheme.title)")
                                 .font(.subheadline)
                                 .foregroundStyle(Color.secondary)
-                            Spacer()
-                            Text("按钮 · 总览卡 · 页面底色联动")
-                                .font(.caption2)
-                                .foregroundStyle(Color.secondary)
-                        }
-
-                        HStack(spacing: 0) {
-                            ForEach(ThemeColorOption.allCases) { option in
-                                let isSelected = themeColorRaw == option.rawValue
-                                Button {
-                                    withAnimation(.easeInOut(duration: 0.22)) {
-                                        themeColorRaw = option.rawValue
-                                    }
-                                } label: {
-                                    VStack(spacing: 5) {
-                                        ZStack {
-                                            if isSelected {
-                                                Circle()
-                                                    .strokeBorder(option.buttonColor, lineWidth: 2)
-                                                    .frame(width: 38, height: 38)
-                                            }
-                                            Circle()
-                                                .fill(Color(hex: option.swatchHex))
-                                                .frame(width: 30, height: 30)
-                                            if isSelected {
-                                                Image(systemName: "checkmark")
-                                                    .font(.caption.weight(.bold))
-                                                    .foregroundStyle(Color.white)
-                                            }
-                                        }
-                                        .frame(width: 38, height: 38)
-                                        Text(option.title)
-                                            .font(.caption2.weight(isSelected ? .semibold : .regular))
-                                            .foregroundStyle(isSelected ? option.color : Color.secondary)
-                                    }
-                                    .frame(maxWidth: .infinity)
-                                }
-                                .buttonStyle(.plain)
-                            }
                         }
                     }
-                    .padding(.vertical, 4)
                 }
 
                 // About
@@ -176,14 +147,14 @@ struct SettingsTabView: View {
                     HStack {
                         Text("应用版本")
                         Spacer()
-                        Text("轻记账 v1.4.1")
+                        Text("轻记账 v1.4.2")
                             .foregroundStyle(Color.secondary)
                     }
                 }
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
-            .background(currentTheme.pageBackground)
+            .background(currentTheme.effectivePageBackground(style: themeStyle))
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showBudgetSheet) {
@@ -195,16 +166,274 @@ struct SettingsTabView: View {
     }
 }
 
+// MARK: - Dedicated Appearance & Theme Settings Page
+
+struct AppearanceThemeView: View {
+    @AppStorage("appearanceMode") private var appearanceModeRaw: String = AppearanceMode.system.rawValue
+    @AppStorage("themeColor") private var themeColorRaw: String = ThemeColorOption.blue.rawValue
+    @AppStorage("themeStyle") private var themeStyleRaw: String = ThemeStyle.immersive.rawValue
+
+    private var themeStyle: ThemeStyle {
+        ThemeStyle(rawValue: themeStyleRaw) ?? .immersive
+    }
+
+    private var isImmersive: Bool {
+        themeStyle == .immersive
+    }
+
+    private var currentTheme: ThemeColorOption {
+        ThemeColorOption.resolved(raw: themeColorRaw, style: themeStyle)
+    }
+
+    private var availableColors: [ThemeColorOption] {
+        isImmersive ? ThemeColorOption.allCases : ThemeColorOption.classicColors
+    }
+
+    var body: some View {
+        List {
+            // Live Mini Preview Card
+            Section {
+                livePreviewCard
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+            } header: {
+                Text("实时效果预览")
+            }
+
+            // Appearance Mode
+            Section("外观模式") {
+                Picker("外观模式", selection: $appearanceModeRaw) {
+                    ForEach(AppearanceMode.allCases) { mode in
+                        Text(mode.title).tag(mode.rawValue)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .padding(.vertical, 2)
+            }
+
+            // Theme Style Switcher (Immersive vs Classic Pure)
+            Section {
+                ForEach(ThemeStyle.allCases) { style in
+                    let selected = themeStyle == style
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.22)) {
+                            themeStyleRaw = style.rawValue
+                            if style == .classic {
+                                let resolved = ThemeColorOption.resolved(raw: themeColorRaw, style: .classic)
+                                themeColorRaw = resolved.rawValue
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 12) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(style == .immersive ? currentTheme.buttonColor : Color(.tertiarySystemFill))
+                                    .frame(width: 38, height: 38)
+                                Image(systemName: style == .immersive ? "sparkles" : "square.fill.on.square.fill")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(style == .immersive ? currentTheme.onButtonColor : currentTheme.color)
+                            }
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Text(style.title)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(Color.primary)
+                                    Text(style == .immersive ? "7 色可选" : "4 色精选")
+                                        .font(.caption2.weight(.medium))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(currentTheme.color.opacity(0.13), in: Capsule())
+                                        .foregroundStyle(currentTheme.color)
+                                }
+                                Text(style.subtitle)
+                                    .font(.caption)
+                                    .foregroundStyle(Color.secondary)
+                            }
+
+                            Spacer()
+
+                            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                .font(.title3)
+                                .foregroundStyle(selected ? currentTheme.color : Color.secondary.opacity(0.4))
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    .buttonStyle(.plain)
+                }
+            } header: {
+                Text("主题风格")
+            }
+
+            // Color Palette (7 colors in 4-col grid for Immersive, 4 curated colors in 1 row for Classic Pure)
+            Section {
+                let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
+                LazyVGrid(columns: columns, spacing: 14) {
+                    ForEach(availableColors) { option in
+                        let isSelected = currentTheme == option
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.22)) {
+                                themeColorRaw = option.rawValue
+                            }
+                        } label: {
+                            VStack(spacing: 6) {
+                                ZStack {
+                                    if isSelected {
+                                        Circle()
+                                            .strokeBorder(option.color, lineWidth: 2.2)
+                                            .frame(width: 44, height: 44)
+                                    }
+                                    Circle()
+                                        .fill(Color(hex: option.swatchHex))
+                                        .frame(width: 34, height: 34)
+                                    if isSelected {
+                                        Image(systemName: "checkmark")
+                                            .font(.caption.weight(.bold))
+                                            .foregroundStyle(option.onButtonColor)
+                                    }
+                                }
+                                .frame(width: 44, height: 44)
+
+                                Text(option.title)
+                                    .font(.caption2.weight(isSelected ? .semibold : .regular))
+                                    .foregroundStyle(isSelected ? option.color : Color.secondary)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 6)
+            } header: {
+                Text(isImmersive ? "沉浸主题色（7 套）" : "经典纯色（4 套）")
+            } footer: {
+                Text(
+                    isImmersive
+                        ? "沉浸换肤会同步更改明细/资产/统计顶部渐变总览卡、全站按钮以及页面柔和背景底色。"
+                        : "经典纯色延续 v1.4.0 极简纯白/深灰卡片与系统净底色，仅在图标、按钮和关键选中态以强调色点缀。"
+                )
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(currentTheme.effectivePageBackground(style: themeStyle))
+        .navigationTitle("外观与主题")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var livePreviewCard: some View {
+        VStack(spacing: 12) {
+            if isImmersive {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("本月支出")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(currentTheme.heroSecondaryText)
+                        Spacer()
+                        Text("筛选")
+                            .font(.caption2.weight(.medium))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(currentTheme.heroSubtleSurface, in: Capsule())
+                            .foregroundStyle(currentTheme.heroPrimaryText)
+                    }
+                    Text("¥2,480.00")
+                        .font(.system(size: 26, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(currentTheme.heroPrimaryText)
+                    HStack(spacing: 18) {
+                        Text("收入 ¥8,500.00")
+                            .font(.caption)
+                            .foregroundStyle(currentTheme.heroSecondaryText)
+                        Text("结余 ¥6,020.00")
+                            .font(.caption)
+                            .foregroundStyle(currentTheme.heroSecondaryText)
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(currentTheme.heroGradient, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .shadow(color: currentTheme.shadowColor, radius: 8, x: 0, y: 3)
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("本月支出")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Color.secondary)
+                        Spacer()
+                        Text("筛选")
+                            .font(.caption2.weight(.medium))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(currentTheme.color.opacity(0.14), in: Capsule())
+                            .foregroundStyle(currentTheme.color)
+                    }
+                    Text("¥2,480.00")
+                        .font(.system(size: 26, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.primary)
+                    HStack(spacing: 18) {
+                        Text("收入 ¥8,500.00")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Color.green)
+                        Text("结余 ¥6,020.00")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Color.primary)
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+
+            HStack(spacing: 10) {
+                HStack(spacing: 5) {
+                    Image(systemName: "plus.circle.fill")
+                        .font(.caption)
+                    Text("主按钮效果")
+                        .font(.caption.weight(.semibold))
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(currentTheme.buttonColor, in: Capsule())
+                .foregroundStyle(currentTheme.onButtonColor)
+
+                Text("#标签胶囊")
+                    .font(.caption.weight(.medium))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(
+                        isImmersive ? currentTheme.buttonColor.opacity(0.16) : Color(.tertiarySystemFill),
+                        in: Capsule()
+                    )
+                    .foregroundStyle(currentTheme.color)
+
+                Spacer()
+
+                Text("\(themeStyle.title) · \(currentTheme.title)")
+                    .font(.caption2)
+                    .foregroundStyle(Color.secondary)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
 // MARK: - Unified Data & Backup View (with iCloud Drive Sync Folder)
 
 struct DataBackupView: View {
     @EnvironmentObject private var store: LedgerStore
     @AppStorage("themeColor") private var themeColorRaw: String = ThemeColorOption.blue.rawValue
+    @AppStorage("themeStyle") private var themeStyleRaw: String = ThemeStyle.immersive.rawValue
     @AppStorage("backupReminderDays") private var backupReminderDays: Int = BackupReminderInterval.biweekly.rawValue
     @AppStorage("autoSyncToCloudFolder") private var autoSyncToCloudFolder: Bool = false
 
+    private var themeStyle: ThemeStyle {
+        ThemeStyle(rawValue: themeStyleRaw) ?? .immersive
+    }
+
     private var currentTheme: ThemeColorOption {
-        ThemeColorOption(rawValue: themeColorRaw) ?? .blue
+        ThemeColorOption.resolved(raw: themeColorRaw, style: themeStyle)
     }
 
     enum ImporterMode {
@@ -432,7 +661,7 @@ struct DataBackupView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(currentTheme.pageBackground)
+        .background(currentTheme.effectivePageBackground(style: themeStyle))
         .navigationTitle("数据与备份")
         .navigationBarTitleDisplayMode(.inline)
         .fileExporter(
@@ -726,11 +955,16 @@ struct BillImportPreviewSheet: View {
 struct RecurringRulesView: View {
     @EnvironmentObject private var store: LedgerStore
     @AppStorage("themeColor") private var themeColorRaw: String = ThemeColorOption.blue.rawValue
+    @AppStorage("themeStyle") private var themeStyleRaw: String = ThemeStyle.immersive.rawValue
     @State private var showAddSheet = false
     @State private var toastMessage: String?
 
+    private var themeStyle: ThemeStyle {
+        ThemeStyle(rawValue: themeStyleRaw) ?? .immersive
+    }
+
     private var currentTheme: ThemeColorOption {
-        ThemeColorOption(rawValue: themeColorRaw) ?? .blue
+        ThemeColorOption.resolved(raw: themeColorRaw, style: themeStyle)
     }
 
     var body: some View {
@@ -808,7 +1042,7 @@ struct RecurringRulesView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(currentTheme.pageBackground)
+        .background(currentTheme.effectivePageBackground(style: themeStyle))
         .navigationTitle("周期固定账单")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -952,9 +1186,14 @@ struct AddRecurringRuleSheet: View {
 
 struct ShortcutsGuideView: View {
     @AppStorage("themeColor") private var themeColorRaw: String = ThemeColorOption.blue.rawValue
+    @AppStorage("themeStyle") private var themeStyleRaw: String = ThemeStyle.immersive.rawValue
+
+    private var themeStyle: ThemeStyle {
+        ThemeStyle(rawValue: themeStyleRaw) ?? .immersive
+    }
 
     private var currentTheme: ThemeColorOption {
-        ThemeColorOption(rawValue: themeColorRaw) ?? .blue
+        ThemeColorOption.resolved(raw: themeColorRaw, style: themeStyle)
     }
 
     private var themeAccent: Color {
@@ -987,7 +1226,7 @@ struct ShortcutsGuideView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(currentTheme.pageBackground)
+        .background(currentTheme.effectivePageBackground(style: themeStyle))
         .navigationTitle("快捷指令自动化")
         .navigationBarTitleDisplayMode(.inline)
     }

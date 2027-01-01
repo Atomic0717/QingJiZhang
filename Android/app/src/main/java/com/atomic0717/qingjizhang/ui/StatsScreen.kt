@@ -381,46 +381,73 @@ private fun ChartsBody(
             }
         }
 
-        // Yearly Balance Summary Hero Card (when in Year mode with data)
+        // Yearly Balance Summary Card (Hero Gradient in Immersive, Pure Surface in Classic)
         if (showYearlyHero) {
             item {
                 val netBalance = periodIncome - periodExpense
                 val savingsRate = if (periodIncome > 0 && netBalance > 0) (netBalance / periodIncome * 100.0) else null
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(qingTheme.heroGradient)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("${selectedMonth.year}年收支总览", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                            if (savingsRate != null) {
-                                Text(
-                                    text = String.format(Locale.US, "结余率 %.1f%%", savingsRate),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color.White,
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.22f))
-                                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                                )
+                if (qingTheme.isImmersive) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(qingTheme.heroGradient)
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("${selectedMonth.year}年收支总览", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = qingTheme.heroPrimaryText)
+                                if (savingsRate != null) {
+                                    Text(
+                                        text = String.format(Locale.US, "结余率 %.1f%%", savingsRate),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = qingTheme.heroPrimaryText,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(qingTheme.heroSubtleSurface)
+                                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                HeroMetricCol("全年支出", Formatters.currency(periodExpense), qingTheme.heroPrimaryText, qingTheme.heroSecondaryText, Modifier.weight(1f))
+                                HeroMetricCol("全年收入", Formatters.currency(periodIncome), qingTheme.heroPrimaryText, qingTheme.heroSecondaryText, Modifier.weight(1f))
+                                HeroMetricCol("全年结余", Formatters.currency(netBalance), if (netBalance >= 0) qingTheme.heroPrimaryText else qingTheme.heroAlertText, qingTheme.heroSecondaryText, Modifier.weight(1f))
                             }
                         }
-                        Row(modifier = Modifier.fillMaxWidth()) {
-                            HeroMetricCol("全年支出", Formatters.currency(periodExpense), Color.White, Modifier.weight(1f))
-                            HeroMetricCol("全年收入", Formatters.currency(periodIncome), Color.White, Modifier.weight(1f))
-                            HeroMetricCol("全年结余", Formatters.currency(netBalance), if (netBalance >= 0) Color.White else HeroWarmHighlight, Modifier.weight(1f))
+                    }
+                } else {
+                    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("${selectedMonth.year}年收支总览", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                if (savingsRate != null) {
+                                    Text(
+                                        text = String.format(Locale.US, "结余率 %.1f%%", savingsRate),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = PositiveGreen,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(PositiveGreen.copy(alpha = 0.14f))
+                                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                MetricCol("全年支出", Formatters.currency(periodExpense), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+                                MetricCol("全年收入", Formatters.currency(periodIncome), PositiveGreen, Modifier.weight(1f))
+                                MetricCol("全年结余", Formatters.currency(netBalance), if (netBalance >= 0) accent else DangerRed, Modifier.weight(1f))
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Overview + MoM/YoY Comparison (Hero Card when Yearly card is not shown)
+        // Overview + MoM/YoY Comparison (Hero Card only when Immersive & Yearly card is not shown)
         item {
-            if (!showYearlyHero) {
+            if (qingTheme.isImmersive && !showYearlyHero) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -429,15 +456,15 @@ private fun ChartsBody(
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(modifier = Modifier.fillMaxWidth()) {
-                            HeroMetricCol("总${selectedType.title}", Formatters.currency(total), Color.White, Modifier.weight(1f))
-                            HeroMetricCol("记账笔数", "${scoped.size} 笔", Color.White, Modifier.weight(1f))
-                            HeroMetricCol(if (isYearScope) "月均" else "日均", Formatters.currency(avg), Color.White, Modifier.weight(1f))
+                            HeroMetricCol("总${selectedType.title}", Formatters.currency(total), qingTheme.heroPrimaryText, qingTheme.heroSecondaryText, Modifier.weight(1f))
+                            HeroMetricCol("记账笔数", "${scoped.size} 笔", qingTheme.heroPrimaryText, qingTheme.heroSecondaryText, Modifier.weight(1f))
+                            HeroMetricCol(if (isYearScope) "月均" else "日均", Formatters.currency(avg), qingTheme.heroPrimaryText, qingTheme.heroSecondaryText, Modifier.weight(1f))
                         }
                         if (total > 0 || prevTotal > 0) {
-                            HorizontalDivider(color = Color.White.copy(alpha = 0.22f))
+                            HorizontalDivider(color = qingTheme.heroDivider)
                             val prevName = if (isYearScope) "去年" else "上月"
                             if (prevTotal <= 0) {
-                                Text("${prevName}暂无${selectedType.title}记录可供对比", fontSize = 12.sp, color = Color.White.copy(alpha = 0.80f))
+                                Text("${prevName}暂无${selectedType.title}记录可供对比", fontSize = 12.sp, color = qingTheme.heroSecondaryText)
                             } else {
                                 val diff = total - prevTotal
                                 val pct = abs(diff) / prevTotal * 100.0
@@ -449,17 +476,17 @@ private fun ChartsBody(
                                         text = if (up || down) "较$prevName$verb ${Formatters.currency(abs(diff))}" else "与${prevName}持平",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = Color.White
+                                        color = qingTheme.heroPrimaryText
                                     )
                                     if (up || down) {
                                         Text(
                                             text = String.format(Locale.US, "%s%.1f%%", if (up) "+" else "-", pct),
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = Color.White,
+                                            color = qingTheme.heroPrimaryText,
                                             modifier = Modifier
                                                 .clip(CircleShape)
-                                                .background(Color.White.copy(alpha = 0.22f))
+                                                .background(qingTheme.heroSubtleSurface)
                                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                                         )
                                     }
@@ -987,9 +1014,9 @@ private fun MetricCol(title: String, value: String, color: Color, modifier: Modi
 }
 
 @Composable
-private fun HeroMetricCol(title: String, value: String, color: Color, modifier: Modifier) {
+private fun HeroMetricCol(title: String, value: String, color: Color, labelColor: Color, modifier: Modifier) {
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(title, fontSize = 11.sp, color = Color.White.copy(alpha = 0.78f))
+        Text(title, fontSize = 11.sp, color = labelColor)
         Spacer(Modifier.height(3.dp))
         Text(value, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1)
     }

@@ -170,7 +170,7 @@ fun LedgerScreen(
             FloatingActionButton(
                 onClick = { onOpenAdd(if (isCalendarMode) selectedDay else null) },
                 containerColor = qingTheme.buttonColor,
-                contentColor = Color.White,
+                contentColor = qingTheme.onButtonColor,
                 shape = CircleShape
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = "记一笔", modifier = Modifier.size(28.dp))
@@ -231,124 +231,242 @@ fun LedgerScreen(
                 }
             }
 
-            // Summary Hero Card (Style A Gradient)
+            // Summary Card (Immersive Gradient vs Classic Pure)
             item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(qingTheme.heroGradient)
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                if (qingTheme.isImmersive) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(qingTheme.heroGradient)
                     ) {
-                        Column {
-                            Text("本月支出", fontSize = 12.sp, color = Color.White.copy(alpha = 0.80f))
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = Formatters.maskedCurrency(monthExpense, privacy),
-                                fontSize = 30.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.Bottom
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(24.dp), modifier = Modifier.weight(1f)) {
-                                Column {
-                                    Text("本月收入", fontSize = 12.sp, color = Color.White.copy(alpha = 0.75f))
-                                    Text(
-                                        text = Formatters.maskedCurrency(monthIncome, privacy),
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color.White
-                                    )
+                            Column {
+                                Text("本月支出", fontSize = 12.sp, color = qingTheme.heroSecondaryText)
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = Formatters.maskedCurrency(monthExpense, privacy),
+                                    fontSize = 30.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = qingTheme.heroPrimaryText
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.Bottom
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(24.dp), modifier = Modifier.weight(1f)) {
+                                    Column {
+                                        Text("本月收入", fontSize = 12.sp, color = qingTheme.heroSecondaryText)
+                                        Text(
+                                            text = Formatters.maskedCurrency(monthIncome, privacy),
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = qingTheme.heroPrimaryText
+                                        )
+                                    }
+                                    Column {
+                                        Text("本月结余", fontSize = 12.sp, color = qingTheme.heroSecondaryText)
+                                        Text(
+                                            text = Formatters.maskedCurrency(monthBalance, privacy),
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (monthBalance >= 0) qingTheme.heroPrimaryText else qingTheme.heroAlertText
+                                        )
+                                    }
                                 }
-                                Column {
-                                    Text("本月结余", fontSize = 12.sp, color = Color.White.copy(alpha = 0.75f))
-                                    Text(
-                                        text = Formatters.maskedCurrency(monthBalance, privacy),
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (monthBalance >= 0) Color.White else HeroWarmHighlight
-                                    )
+                                if (!isCalendarMode) {
+                                    val active = showFilterPanel || hasActiveFilter
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(if (active) qingTheme.heroActiveSurface else qingTheme.heroSubtleSurface)
+                                            .clickable { showFilterPanel = !showFilterPanel }
+                                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.FilterList,
+                                            contentDescription = "筛选",
+                                            tint = qingTheme.heroPrimaryText,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            if (hasActiveFilter) "筛选中" else "筛选",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = qingTheme.heroPrimaryText
+                                        )
+                                    }
                                 }
                             }
-                            if (!isCalendarMode) {
-                                val active = showFilterPanel || hasActiveFilter
-                                Row(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = if (active) 0.30f else 0.18f))
-                                        .clickable { showFilterPanel = !showFilterPanel }
-                                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+
+                            if (repo.monthlyBudget > 0) {
+                                HorizontalDivider(color = qingTheme.heroDivider)
+                                val ratio = (monthExpense / repo.monthlyBudget).toFloat()
+                                val clamped = ratio.coerceIn(0f, 1f)
+                                val isOver = ratio > 1f
+                                val isWarn = ratio >= 0.8f && !isOver
+                                val barColor = when {
+                                    isOver -> qingTheme.heroOverBudgetColor
+                                    isWarn -> qingTheme.heroAlertText
+                                    else -> qingTheme.heroProgressFill
+                                }
+                                val rem = repo.monthlyBudget - monthExpense
+
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().clickable { onOpenBudgetEditor() },
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Icon(
-                                        Icons.Rounded.FilterList,
-                                        contentDescription = "筛选",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(14.dp)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            "月度预算 ${Formatters.maskedCurrency(repo.monthlyBudget, privacy)}",
+                                            fontSize = 12.sp,
+                                            color = qingTheme.heroSecondaryText
+                                        )
+                                        Text(
+                                            text = if (isOver) "超支 ${Formatters.maskedCurrency(abs(rem), privacy)}" else "剩余 ${Formatters.maskedCurrency(rem, privacy)}",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (isOver) qingTheme.heroOverBudgetColor else qingTheme.heroPrimaryText
+                                        )
+                                    }
+                                    LinearProgressIndicator(
+                                        progress = { clamped },
+                                        modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
+                                        color = barColor,
+                                        trackColor = qingTheme.heroProgressTrack
                                     )
-                                    Text(
-                                        if (hasActiveFilter) "筛选中" else "筛选",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = Color.White
-                                    )
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("已使用 ${(ratio * 100).toInt()}%", fontSize = 11.sp, color = qingTheme.heroSecondaryText)
+                                        val daily = repo.remainingDailyBudget(selectedMonth, monthExpense)
+                                        if (daily != null && !isOver) {
+                                            Text("日均可用 ${Formatters.maskedCurrency(daily, privacy)}", fontSize = 11.sp, color = qingTheme.heroSecondaryText)
+                                        }
+                                    }
                                 }
                             }
                         }
-
-                        if (repo.monthlyBudget > 0) {
-                            HorizontalDivider(color = Color.White.copy(alpha = 0.22f))
-                            val ratio = (monthExpense / repo.monthlyBudget).toFloat()
-                            val clamped = ratio.coerceIn(0f, 1f)
-                            val isOver = ratio > 1f
-                            val isWarn = ratio >= 0.8f && !isOver
-                            val barColor = when {
-                                isOver -> HeroOverBudgetTint
-                                isWarn -> HeroWarmHighlight
-                                else -> Color.White
-                            }
-                            val rem = repo.monthlyBudget - monthExpense
-
-                            Column(
-                                modifier = Modifier.fillMaxWidth().clickable { onOpenBudgetEditor() },
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        "月度预算 ${Formatters.maskedCurrency(repo.monthlyBudget, privacy)}",
-                                        fontSize = 12.sp,
-                                        color = Color.White.copy(alpha = 0.82f)
-                                    )
-                                    Text(
-                                        text = if (isOver) "超支 ${Formatters.maskedCurrency(abs(rem), privacy)}" else "剩余 ${Formatters.maskedCurrency(rem, privacy)}",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (isOver) HeroOverBudgetTint else Color.White
-                                    )
-                                }
-                                LinearProgressIndicator(
-                                    progress = { clamped },
-                                    modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
-                                    color = barColor,
-                                    trackColor = Color.White.copy(alpha = 0.24f)
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surface
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Column {
+                                Text("本月支出", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = Formatters.maskedCurrency(monthExpense, privacy),
+                                    fontSize = 30.sp,
+                                    fontWeight = FontWeight.Bold
                                 )
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("已使用 ${(ratio * 100).toInt()}%", fontSize = 11.sp, color = Color.White.copy(alpha = 0.78f))
-                                    val daily = repo.remainingDailyBudget(selectedMonth, monthExpense)
-                                    if (daily != null && !isOver) {
-                                        Text("日均可用 ${Formatters.maskedCurrency(daily, privacy)}", fontSize = 11.sp, color = Color.White.copy(alpha = 0.78f))
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.Bottom
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(24.dp), modifier = Modifier.weight(1f)) {
+                                    Column {
+                                        Text("本月收入", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(
+                                            text = Formatters.maskedCurrency(monthIncome, privacy),
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = PositiveGreen
+                                        )
+                                    }
+                                    Column {
+                                        Text("本月结余", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(
+                                            text = Formatters.maskedCurrency(monthBalance, privacy),
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (monthBalance >= 0) MaterialTheme.colorScheme.onSurface else DangerRed
+                                        )
+                                    }
+                                }
+                                if (!isCalendarMode) {
+                                    val active = showFilterPanel || hasActiveFilter
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(if (active) accent.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant)
+                                            .clickable { showFilterPanel = !showFilterPanel }
+                                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.FilterList,
+                                            contentDescription = "筛选",
+                                            tint = if (active) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            if (hasActiveFilter) "筛选中" else "筛选",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = if (active) accent else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (repo.monthlyBudget > 0) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                val ratio = (monthExpense / repo.monthlyBudget).toFloat()
+                                val clamped = ratio.coerceIn(0f, 1f)
+                                val isOver = ratio > 1f
+                                val isWarn = ratio >= 0.8f && !isOver
+                                val barColor = when {
+                                    isOver -> DangerRed
+                                    isWarn -> WarnOrange
+                                    else -> accent
+                                }
+                                val rem = repo.monthlyBudget - monthExpense
+
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().clickable { onOpenBudgetEditor() },
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("月度预算 ${Formatters.maskedCurrency(repo.monthlyBudget, privacy)}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(
+                                            text = if (isOver) "超支 ${Formatters.maskedCurrency(abs(rem), privacy)}" else "剩余 ${Formatters.maskedCurrency(rem, privacy)}",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (isOver) DangerRed else MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                    LinearProgressIndicator(
+                                        progress = { clamped },
+                                        modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
+                                        color = barColor,
+                                        trackColor = MaterialTheme.colorScheme.surfaceVariant
+                                    )
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("已使用 ${(ratio * 100).toInt()}%", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        val daily = repo.remainingDailyBudget(selectedMonth, monthExpense)
+                                        if (daily != null && !isOver) {
+                                            Text("日均可用 ${Formatters.maskedCurrency(daily, privacy)}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
                                     }
                                 }
                             }

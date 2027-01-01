@@ -60,39 +60,60 @@ enum class AppearanceMode(val raw: String, val title: String) {
     }
 }
 
+enum class ThemeStyle(val raw: String, val title: String, val subtitle: String) {
+    IMMERSIVE("immersive", "沉浸换肤", "渐变总览卡 · 按钮与柔和页底全站联动"),
+    CLASSIC("classic", "经典纯色", "v1.4.0 极简纯白/深灰底色 · 强调色点缀");
+
+    companion object {
+        fun fromRaw(raw: String?): ThemeStyle =
+            entries.firstOrNull { it.raw == raw } ?: IMMERSIVE
+    }
+}
+
 enum class ThemeColorOption(
     val raw: String,
     val title: String,
     val lightHex: String,
     val darkHex: String,
+    val buttonLightHex: String,
     val buttonDarkHex: String,
     val heroLightStartHex: String,
     val heroLightEndHex: String,
     val heroDarkStartHex: String,
     val heroDarkEndHex: String,
     val pageLightBgHex: String,
-    val pageDarkBgHex: String
+    val pageDarkBgHex: String,
+    val swatchHex: String
 ) {
-    BLUE("blue", "经典蓝", "2563EB", "60A5FA", "2563EB", "2563EB", "1E40AF", "1D4ED8", "172554", "EEF3FC", "090D16"),
-    TEAL("teal", "松石绿", "0D9488", "2DD4BF", "0F766E", "0D9488", "115E59", "0F766E", "042F2E", "ECF7F6", "071212"),
-    GREEN("green", "森林绿", "16A34A", "4ADE80", "15803D", "16A34A", "166534", "15803D", "052E16", "EDF7F0", "08120B"),
-    AMBER("amber", "暖琥珀", "D97706", "FBBF24", "B45309", "D97706", "B45309", "B45309", "78350F", "FAF4EB", "130E08"),
-    ROSE("rose", "珊瑚红", "E11D48", "FB7185", "BE123C", "E11D48", "9F1239", "BE123C", "4C0519", "FBF0F2", "14090D"),
-    SLATE("slate", "极简墨", "334155", "94A3B8", "475569", "334155", "1E293B", "334155", "0F172A", "EFF1F5", "0B0D11");
+    BLUE("blue", "经典蓝", "2563EB", "60A5FA", "2563EB", "2563EB", "2563EB", "1E40AF", "1D4ED8", "172554", "EEF3FC", "090D16", "2563EB"),
+    TEAL("teal", "松石绿", "0D9488", "2DD4BF", "0D9488", "0F766E", "0D9488", "115E59", "0F766E", "042F2E", "ECF7F6", "071212", "0D9488"),
+    GREEN("green", "森林绿", "16A34A", "4ADE80", "16A34A", "15803D", "16A34A", "166534", "15803D", "052E16", "EDF7F0", "08120B", "16A34A"),
+    AMBER("amber", "暖琥珀", "D97706", "FBBF24", "D97706", "B45309", "D97706", "B45309", "B45309", "78350F", "FAF4EB", "130E08", "D97706"),
+    YELLOW("yellow", "阳光黄", "CA8A04", "FACC15", "FACC15", "EAB308", "FDE047", "FACC15", "FACC15", "CA8A04", "FEFCE8", "141208", "FACC15"),
+    ROSE("rose", "珊瑚红", "E11D48", "FB7185", "E11D48", "BE123C", "E11D48", "9F1239", "BE123C", "4C0519", "FBF0F2", "14090D", "E11D48"),
+    SLATE("slate", "极简墨", "334155", "94A3B8", "334155", "475569", "334155", "1E293B", "334155", "0F172A", "EFF1F5", "0B0D11", "334155");
+
+    val usesDarkForeground: Boolean get() = this == YELLOW
+    val onButtonColor: Color get() = if (usesDarkForeground) Color(0xFF1C1917) else Color.White
 
     fun color(dark: Boolean): Color = parseHexColor(if (dark) darkHex else lightHex)
-    fun buttonColor(dark: Boolean): Color = parseHexColor(if (dark) buttonDarkHex else lightHex)
+    fun buttonColor(dark: Boolean): Color = parseHexColor(if (dark) buttonDarkHex else buttonLightHex)
     fun heroColors(dark: Boolean): List<Color> = if (dark) {
         listOf(parseHexColor(heroDarkStartHex), parseHexColor(heroDarkEndHex))
     } else {
         listOf(parseHexColor(heroLightStartHex), parseHexColor(heroLightEndHex))
     }
     fun pageBackground(dark: Boolean): Color = parseHexColor(if (dark) pageDarkBgHex else pageLightBgHex)
-    val swatchColor: Color get() = parseHexColor(lightHex)
+    val swatchColor: Color get() = parseHexColor(swatchHex)
 
     companion object {
+        val classicColors: List<ThemeColorOption> = listOf(BLUE, GREEN, YELLOW, SLATE)
+
         fun fromRaw(raw: String?): ThemeColorOption =
             entries.firstOrNull { it.raw == raw } ?: BLUE
+
+        fun resolved(option: ThemeColorOption, style: ThemeStyle): ThemeColorOption =
+            if (style == ThemeStyle.CLASSIC && option !in classicColors) BLUE else option
     }
 }
 

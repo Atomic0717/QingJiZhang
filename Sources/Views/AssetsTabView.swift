@@ -4,6 +4,7 @@ import UIKit
 struct AssetsTabView: View {
     @EnvironmentObject private var store: LedgerStore
     @AppStorage("themeColor") private var themeColorRaw: String = ThemeColorOption.blue.rawValue
+    @AppStorage("themeStyle") private var themeStyleRaw: String = ThemeStyle.immersive.rawValue
     @AppStorage("privacyMode") private var privacyMode: Bool = false
 
     @State private var showAddAccountSheet = false
@@ -13,12 +14,24 @@ struct AssetsTabView: View {
     @State private var quickAddAccount: AssetAccount?
     @State private var accountToDelete: AssetAccount?
 
+    private var themeStyle: ThemeStyle {
+        ThemeStyle(rawValue: themeStyleRaw) ?? .immersive
+    }
+
+    private var isImmersive: Bool {
+        themeStyle == .immersive
+    }
+
     private var currentTheme: ThemeColorOption {
-        ThemeColorOption(rawValue: themeColorRaw) ?? .blue
+        ThemeColorOption.resolved(raw: themeColorRaw, style: themeStyle)
     }
 
     private var themeAccent: Color {
         currentTheme.color
+    }
+
+    private var pageBg: Color {
+        currentTheme.effectivePageBackground(style: themeStyle)
     }
 
     var body: some View {
@@ -148,7 +161,7 @@ struct AssetsTabView: View {
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
-            .background(currentTheme.pageBackground)
+            .background(pageBg)
             .navigationTitle("资产")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -247,45 +260,86 @@ struct AssetsTabView: View {
 
     // MARK: - Subviews
 
+    @ViewBuilder
     private var overviewCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("净资产")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(Color.white.opacity(0.8))
-                Text(Formatters.maskedCurrency(store.netWorth, isHidden: privacyMode))
-                    .font(.system(size: 32, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(store.netWorth >= 0 ? Color.white : Color(hex: "FDE68A"))
-            }
-
-            HStack(spacing: 28) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("总资产")
-                        .font(.caption)
-                        .foregroundStyle(Color.white.opacity(0.75))
-                    Text(Formatters.maskedCurrency(store.totalPositiveAssets, isHidden: privacyMode))
-                        .font(.subheadline.weight(.semibold))
+        if isImmersive {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("净资产")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(currentTheme.heroSecondaryText)
+                    Text(Formatters.maskedCurrency(store.netWorth, isHidden: privacyMode))
+                        .font(.system(size: 32, weight: .bold, design: .rounded))
                         .monospacedDigit()
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(store.netWorth >= 0 ? currentTheme.heroPrimaryText : currentTheme.heroAlertText)
                 }
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("总负债")
-                        .font(.caption)
-                        .foregroundStyle(Color.white.opacity(0.75))
-                    Text(Formatters.maskedCurrency(store.totalLiabilities, isHidden: privacyMode))
-                        .font(.subheadline.weight(.semibold))
+                HStack(spacing: 28) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("总资产")
+                            .font(.caption)
+                            .foregroundStyle(currentTheme.heroSecondaryText)
+                        Text(Formatters.maskedCurrency(store.totalPositiveAssets, isHidden: privacyMode))
+                            .font(.subheadline.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(currentTheme.heroPrimaryText)
+                    }
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("总负债")
+                            .font(.caption)
+                            .foregroundStyle(currentTheme.heroSecondaryText)
+                        Text(Formatters.maskedCurrency(store.totalLiabilities, isHidden: privacyMode))
+                            .font(.subheadline.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(store.totalLiabilities > 0 ? currentTheme.heroAlertText : currentTheme.heroSecondaryText)
+                    }
+
+                    Spacer()
+                }
+            }
+            .padding(18)
+            .background(currentTheme.heroGradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .shadow(color: currentTheme.shadowColor, radius: 10, x: 0, y: 4)
+        } else {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("净资产")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Color.secondary)
+                    Text(Formatters.maskedCurrency(store.netWorth, isHidden: privacyMode))
+                        .font(.system(size: 32, weight: .bold, design: .rounded))
                         .monospacedDigit()
-                        .foregroundStyle(store.totalLiabilities > 0 ? Color(hex: "FDE68A") : Color.white.opacity(0.72))
+                        .foregroundStyle(store.netWorth >= 0 ? Color.primary : Color.red)
                 }
 
-                Spacer()
+                HStack(spacing: 28) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("总资产")
+                            .font(.caption)
+                            .foregroundStyle(Color.secondary)
+                        Text(Formatters.maskedCurrency(store.totalPositiveAssets, isHidden: privacyMode))
+                            .font(.subheadline.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(Color.green)
+                    }
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("总负债")
+                            .font(.caption)
+                            .foregroundStyle(Color.secondary)
+                        Text(Formatters.maskedCurrency(store.totalLiabilities, isHidden: privacyMode))
+                            .font(.subheadline.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(store.totalLiabilities > 0 ? Color.red : Color.secondary)
+                    }
+
+                    Spacer()
+                }
             }
+            .padding(18)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
-        .padding(18)
-        .background(currentTheme.heroGradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .shadow(color: currentTheme.shadowColor, radius: 10, x: 0, y: 4)
     }
 
     private func accountRow(_ acc: AssetAccount) -> some View {
@@ -342,6 +396,7 @@ struct AccountDetailSheet: View {
     @EnvironmentObject private var store: LedgerStore
     @Environment(\.dismiss) private var dismiss
     @AppStorage("themeColor") private var themeColorRaw: String = ThemeColorOption.blue.rawValue
+    @AppStorage("themeStyle") private var themeStyleRaw: String = ThemeStyle.immersive.rawValue
     @AppStorage("privacyMode") private var privacyMode: Bool = false
 
     let accountId: String
@@ -352,8 +407,12 @@ struct AccountDetailSheet: View {
     @State private var newBalanceText = ""
     @State private var editingTransaction: Transaction?
 
+    private var themeStyle: ThemeStyle {
+        ThemeStyle(rawValue: themeStyleRaw) ?? .immersive
+    }
+
     private var currentTheme: ThemeColorOption {
-        ThemeColorOption(rawValue: themeColorRaw) ?? .blue
+        ThemeColorOption.resolved(raw: themeColorRaw, style: themeStyle)
     }
 
     private var account: AssetAccount? {
@@ -402,7 +461,7 @@ struct AccountDetailSheet: View {
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, 8)
                                         .background(currentTheme.buttonColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                        .foregroundStyle(Color.white)
+                                        .foregroundStyle(currentTheme.onButtonColor)
                                 }
                                 .buttonStyle(.plain)
 
@@ -482,7 +541,7 @@ struct AccountDetailSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(currentTheme.pageBackground)
+            .background(currentTheme.effectivePageBackground(style: themeStyle))
             .navigationTitle(account?.name ?? "账户详情")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

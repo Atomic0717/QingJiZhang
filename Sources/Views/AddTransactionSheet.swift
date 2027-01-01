@@ -6,6 +6,7 @@ struct AddTransactionSheet: View {
     @EnvironmentObject private var store: LedgerStore
     @Environment(\.dismiss) private var dismiss
     @AppStorage("themeColor") private var themeColorRaw: String = ThemeColorOption.blue.rawValue
+    @AppStorage("themeStyle") private var themeStyleRaw: String = ThemeStyle.immersive.rawValue
 
     let editingTransaction: Transaction?
     let duplicateFrom: Transaction?
@@ -61,8 +62,16 @@ struct AddTransactionSheet: View {
         self.initialAccountId = initialAccountId
     }
 
+    private var themeStyle: ThemeStyle {
+        ThemeStyle(rawValue: themeStyleRaw) ?? .immersive
+    }
+
+    private var isImmersive: Bool {
+        themeStyle == .immersive
+    }
+
     private var currentTheme: ThemeColorOption {
-        ThemeColorOption(rawValue: themeColorRaw) ?? .blue
+        ThemeColorOption.resolved(raw: themeColorRaw, style: themeStyle)
     }
 
     private var themeAccent: Color {
@@ -186,7 +195,7 @@ struct AddTransactionSheet: View {
                     .padding(.horizontal, 10)
                     .padding(.top, 8)
                     .padding(.bottom, 10)
-                    .background(currentTheme.pageBackground)
+                    .background(currentTheme.effectivePageBackground(style: themeStyle))
             }
             .background(Color(.systemBackground))
             .navigationBarTitleDisplayMode(.inline)
@@ -530,10 +539,10 @@ struct AddTransactionSheet: View {
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .background(
-                                isActive ? currentTheme.buttonColor : Color(.tertiarySystemFill),
+                                isActive ? (isImmersive ? currentTheme.buttonColor : themeAccent.opacity(0.16)) : Color(.tertiarySystemFill),
                                 in: Capsule()
                             )
-                            .foregroundStyle(isActive ? Color.white : Color.primary)
+                            .foregroundStyle(isActive ? (isImmersive ? currentTheme.onButtonColor : themeAccent) : Color.primary)
                     }
                     .buttonStyle(.plain)
                 }
@@ -560,8 +569,8 @@ struct AddTransactionSheet: View {
                         }
                         .padding(.horizontal, 9)
                         .padding(.vertical, 4)
-                        .background(currentTheme.buttonColor, in: Capsule())
-                        .foregroundStyle(Color.white)
+                        .background(isImmersive ? currentTheme.buttonColor : themeAccent.opacity(0.16), in: Capsule())
+                        .foregroundStyle(isImmersive ? currentTheme.onButtonColor : themeAccent)
                     }
 
                     ForEach(suggestedTags, id: \.self) { sug in
@@ -715,10 +724,10 @@ struct AddTransactionSheet: View {
                     .padding(.horizontal, 9)
                     .padding(.vertical, 6)
                     .background(
-                        (!tags.isEmpty || showTagRow) ? currentTheme.buttonColor : Color(.tertiarySystemFill),
+                        (!tags.isEmpty || showTagRow) ? (isImmersive ? currentTheme.buttonColor : themeAccent.opacity(0.14)) : Color(.tertiarySystemFill),
                         in: Capsule()
                     )
-                    .foregroundStyle((!tags.isEmpty || showTagRow) ? Color.white : Color.secondary)
+                    .foregroundStyle((!tags.isEmpty || showTagRow) ? (isImmersive ? currentTheme.onButtonColor : themeAccent) : Color.secondary)
                 }
                 .buttonStyle(.plain)
 
@@ -732,10 +741,10 @@ struct AddTransactionSheet: View {
                     .padding(.horizontal, 9)
                     .padding(.vertical, 6)
                     .background(
-                        previewReceiptImage != nil ? currentTheme.buttonColor : Color(.tertiarySystemFill),
+                        previewReceiptImage != nil ? (isImmersive ? currentTheme.buttonColor : themeAccent.opacity(0.14)) : Color(.tertiarySystemFill),
                         in: Capsule()
                     )
-                    .foregroundStyle(previewReceiptImage != nil ? Color.white : Color.secondary)
+                    .foregroundStyle(previewReceiptImage != nil ? (isImmersive ? currentTheme.onButtonColor : themeAccent) : Color.secondary)
                 }
 
                 Spacer()
@@ -915,7 +924,7 @@ struct AddTransactionSheet: View {
                     (hasPendingOperator || canSave) ? currentTheme.buttonColor : currentTheme.buttonColor.opacity(0.4),
                     in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                 )
-                .foregroundStyle(Color.white)
+                .foregroundStyle(currentTheme.onButtonColor)
         }
         .buttonStyle(.plain)
         .disabled(!hasPendingOperator && !canSave)

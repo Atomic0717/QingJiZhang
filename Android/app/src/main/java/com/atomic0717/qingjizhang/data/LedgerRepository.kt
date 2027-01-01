@@ -47,6 +47,8 @@ class LedgerRepository(context: Context) {
         private set
     var themeColor by mutableStateOf(ThemeColorOption.fromRaw(prefs.getString("themeColor", "blue")))
         private set
+    var themeStyle by mutableStateOf(ThemeStyle.fromRaw(prefs.getString("themeStyle", "immersive")))
+        private set
     var privacyMode by mutableStateOf(prefs.getBoolean("privacyMode", false))
         private set
     var backupReminderDays by mutableIntStateOf(prefs.getInt("backupReminderDays", 14))
@@ -67,6 +69,16 @@ class LedgerRepository(context: Context) {
     fun updateThemeColor(option: ThemeColorOption) {
         themeColor = option
         prefs.edit().putString("themeColor", option.raw).apply()
+    }
+
+    fun updateThemeStyle(style: ThemeStyle) {
+        themeStyle = style
+        val resolved = ThemeColorOption.resolved(themeColor, style)
+        themeColor = resolved
+        prefs.edit()
+            .putString("themeStyle", style.raw)
+            .putString("themeColor", resolved.raw)
+            .apply()
     }
 
     fun togglePrivacyMode() {

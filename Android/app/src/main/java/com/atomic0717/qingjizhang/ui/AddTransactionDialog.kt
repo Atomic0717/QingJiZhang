@@ -588,11 +588,12 @@ fun AddTransactionDialog(
                             }
 
                             val tagActive = showTagBar || tags.isNotEmpty()
-                            val btnColor = LocalQingTheme.current.buttonColor
+                            val qingTheme = LocalQingTheme.current
+                            val btnColor = qingTheme.buttonColor
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(if (tagActive) btnColor else MaterialTheme.colorScheme.surfaceVariant)
+                                    .background(if (tagActive) (if (qingTheme.isImmersive) btnColor else accent.copy(alpha = 0.15f)) else MaterialTheme.colorScheme.surfaceVariant)
                                     .clickable { showTagBar = !showTagBar }
                                     .padding(horizontal = 10.dp, vertical = 6.dp)
                             ) {
@@ -600,7 +601,7 @@ fun AddTransactionDialog(
                                     text = if (tags.isEmpty()) "#标签" else "#标签(${tags.size})",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = if (tagActive) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (tagActive) (if (qingTheme.isImmersive) qingTheme.onButtonColor else accent) else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
 
@@ -608,7 +609,7 @@ fun AddTransactionDialog(
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(if (hasImg) btnColor else MaterialTheme.colorScheme.surfaceVariant)
+                                    .background(if (hasImg) (if (qingTheme.isImmersive) btnColor else accent.copy(alpha = 0.15f)) else MaterialTheme.colorScheme.surfaceVariant)
                                     .clickable { receiptPicker.launch("image/*") }
                                     .padding(horizontal = 10.dp, vertical = 6.dp)
                             ) {
@@ -616,7 +617,7 @@ fun AddTransactionDialog(
                                     text = if (hasImg) "已附小票" else "小票图",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = if (hasImg) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (hasImg) (if (qingTheme.isImmersive) qingTheme.onButtonColor else accent) else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -734,7 +735,7 @@ fun AddTransactionDialog(
                                                 },
                                                 fontSize = if (key == "C" || isSave) 15.sp else 19.sp,
                                                 fontWeight = if (isSave) FontWeight.SemiBold else FontWeight.Medium,
-                                                color = if (isSave) Color.White else MaterialTheme.colorScheme.onSurface
+                                                color = if (isSave) LocalQingTheme.current.onButtonColor else MaterialTheme.colorScheme.onSurface
                                             )
                                         }
                                     }

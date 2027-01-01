@@ -54,6 +54,7 @@ private fun QingJiZhangRoot(repo: LedgerRepository) {
     var addPresetAccId by remember { mutableStateOf<String?>(null) }
     var showBudgetDialog by remember { mutableStateOf(false) }
     var showTipsGuide by remember { mutableStateOf(false) }
+    var showAppearanceDialog by remember { mutableStateOf(false) }
 
     // Backup & External Bill Import states
     var pendingImportJson by remember { mutableStateOf<String?>(null) }
@@ -140,7 +141,8 @@ private fun QingJiZhangRoot(repo: LedgerRepository) {
 
     QingJiZhangTheme(
         appearanceMode = repo.appearanceMode,
-        themeColor = repo.themeColor
+        themeColor = repo.themeColor,
+        themeStyle = repo.themeStyle
     ) {
         val needsBackup = repo.needsBackupReminder()
 
@@ -247,6 +249,7 @@ private fun QingJiZhangRoot(repo: LedgerRepository) {
                         repo = repo,
                         onOpenBudgetEditor = { showBudgetDialog = true },
                         onOpenTipsGuide = { showTipsGuide = true },
+                        onOpenAppearance = { showAppearanceDialog = true },
                         onExportCsv = { csvExporter.launch("轻记账_${Formatters.fileDateTag()}.csv") },
                         onExportJson = { jsonExporter.launch("轻记账备份_${Formatters.fileDateTag()}.json") },
                         onImportJson = { jsonImporter.launch(arrayOf("application/json", "*/*")) },
@@ -282,6 +285,13 @@ private fun QingJiZhangRoot(repo: LedgerRepository) {
 
         if (showTipsGuide) {
             TipsGuideDialog(onDismiss = { showTipsGuide = false })
+        }
+
+        if (showAppearanceDialog) {
+            AppearanceThemeDialog(
+                repo = repo,
+                onDismiss = { showAppearanceDialog = false }
+            )
         }
 
         pendingImportJson?.let { raw ->

@@ -554,15 +554,51 @@ enum AppearanceMode: String, CaseIterable, Identifiable {
     }
 }
 
+enum ThemeStyle: String, CaseIterable, Identifiable {
+    case immersive
+    case classic
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .immersive: return "沉浸换肤"
+        case .classic: return "经典纯色"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .immersive: return "渐变总览卡 · 按钮与柔和页底全站联动"
+        case .classic: return "v1.4.0 极简纯白/深灰底色 · 强调色点缀"
+        }
+    }
+}
+
 enum ThemeColorOption: String, CaseIterable, Identifiable {
     case blue
     case teal
     case green
     case amber
+    case yellow
     case rose
     case slate
 
     var id: String { rawValue }
+
+    static let classicColors: [ThemeColorOption] = [.blue, .green, .yellow, .slate]
+
+    static func resolved(raw: String, style: ThemeStyle) -> ThemeColorOption {
+        let opt = ThemeColorOption(rawValue: raw) ?? .blue
+        if style == .classic && !classicColors.contains(opt) {
+            return .blue
+        }
+        return opt
+    }
+
+    func effectivePageBackground(style: ThemeStyle) -> Color {
+        style == .immersive ? pageBackground : Color(.systemGroupedBackground)
+    }
 
     var title: String {
         switch self {
@@ -570,9 +606,54 @@ enum ThemeColorOption: String, CaseIterable, Identifiable {
         case .teal: return "松石绿"
         case .green: return "森林绿"
         case .amber: return "暖琥珀"
+        case .yellow: return "阳光黄"
         case .rose: return "珊瑚红"
         case .slate: return "极简墨"
         }
+    }
+
+    var usesDarkForeground: Bool {
+        self == .yellow
+    }
+
+    var onButtonColor: Color {
+        usesDarkForeground ? Color(hex: "1C1917") : Color.white
+    }
+
+    var heroPrimaryText: Color {
+        usesDarkForeground ? Color(hex: "1C1917") : Color.white
+    }
+
+    var heroSecondaryText: Color {
+        usesDarkForeground ? Color(hex: "1C1917").opacity(0.72) : Color.white.opacity(0.78)
+    }
+
+    var heroSubtleSurface: Color {
+        usesDarkForeground ? Color(hex: "1C1917").opacity(0.11) : Color.white.opacity(0.20)
+    }
+
+    var heroActiveSurface: Color {
+        usesDarkForeground ? Color(hex: "1C1917").opacity(0.18) : Color.white.opacity(0.30)
+    }
+
+    var heroDivider: Color {
+        usesDarkForeground ? Color(hex: "1C1917").opacity(0.16) : Color.white.opacity(0.22)
+    }
+
+    var heroAlertText: Color {
+        usesDarkForeground ? Color(hex: "B91C1C") : Color(hex: "FDE68A")
+    }
+
+    var heroOverBudgetColor: Color {
+        usesDarkForeground ? Color(hex: "DC2626") : Color(hex: "FCA5A5")
+    }
+
+    var heroProgressTrack: Color {
+        usesDarkForeground ? Color(hex: "1C1917").opacity(0.16) : Color.white.opacity(0.24)
+    }
+
+    var heroProgressFill: Color {
+        usesDarkForeground ? Color(hex: "1C1917") : Color.white
     }
 
     private static func adaptiveColor(lightHex: String, darkHex: String) -> Color {
@@ -584,23 +665,25 @@ enum ThemeColorOption: String, CaseIterable, Identifiable {
 
     var color: Color {
         switch self {
-        case .blue:  return Self.adaptiveColor(lightHex: "2563EB", darkHex: "60A5FA")
-        case .teal:  return Self.adaptiveColor(lightHex: "0D9488", darkHex: "2DD4BF")
-        case .green: return Self.adaptiveColor(lightHex: "16A34A", darkHex: "4ADE80")
-        case .amber: return Self.adaptiveColor(lightHex: "D97706", darkHex: "FBBF24")
-        case .rose:  return Self.adaptiveColor(lightHex: "E11D48", darkHex: "FB7185")
-        case .slate: return Self.adaptiveColor(lightHex: "334155", darkHex: "94A3B8")
+        case .blue:   return Self.adaptiveColor(lightHex: "2563EB", darkHex: "60A5FA")
+        case .teal:   return Self.adaptiveColor(lightHex: "0D9488", darkHex: "2DD4BF")
+        case .green:  return Self.adaptiveColor(lightHex: "16A34A", darkHex: "4ADE80")
+        case .amber:  return Self.adaptiveColor(lightHex: "D97706", darkHex: "FBBF24")
+        case .yellow: return Self.adaptiveColor(lightHex: "CA8A04", darkHex: "FACC15")
+        case .rose:   return Self.adaptiveColor(lightHex: "E11D48", darkHex: "FB7185")
+        case .slate:  return Self.adaptiveColor(lightHex: "334155", darkHex: "94A3B8")
         }
     }
 
     var buttonColor: Color {
         switch self {
-        case .blue:  return Self.adaptiveColor(lightHex: "2563EB", darkHex: "2563EB")
-        case .teal:  return Self.adaptiveColor(lightHex: "0D9488", darkHex: "0F766E")
-        case .green: return Self.adaptiveColor(lightHex: "16A34A", darkHex: "15803D")
-        case .amber: return Self.adaptiveColor(lightHex: "D97706", darkHex: "B45309")
-        case .rose:  return Self.adaptiveColor(lightHex: "E11D48", darkHex: "BE123C")
-        case .slate: return Self.adaptiveColor(lightHex: "334155", darkHex: "475569")
+        case .blue:   return Self.adaptiveColor(lightHex: "2563EB", darkHex: "2563EB")
+        case .teal:   return Self.adaptiveColor(lightHex: "0D9488", darkHex: "0F766E")
+        case .green:  return Self.adaptiveColor(lightHex: "16A34A", darkHex: "15803D")
+        case .amber:  return Self.adaptiveColor(lightHex: "D97706", darkHex: "B45309")
+        case .yellow: return Self.adaptiveColor(lightHex: "FACC15", darkHex: "EAB308")
+        case .rose:   return Self.adaptiveColor(lightHex: "E11D48", darkHex: "BE123C")
+        case .slate:  return Self.adaptiveColor(lightHex: "334155", darkHex: "475569")
         }
     }
 
@@ -620,6 +703,9 @@ enum ThemeColorOption: String, CaseIterable, Identifiable {
         case .amber:
             start = Self.adaptiveColor(lightHex: "D97706", darkHex: "B45309")
             end = Self.adaptiveColor(lightHex: "B45309", darkHex: "78350F")
+        case .yellow:
+            start = Self.adaptiveColor(lightHex: "FDE047", darkHex: "FACC15")
+            end = Self.adaptiveColor(lightHex: "FACC15", darkHex: "CA8A04")
         case .rose:
             start = Self.adaptiveColor(lightHex: "E11D48", darkHex: "BE123C")
             end = Self.adaptiveColor(lightHex: "9F1239", darkHex: "4C0519")
@@ -632,17 +718,18 @@ enum ThemeColorOption: String, CaseIterable, Identifiable {
 
     var pageBackground: Color {
         switch self {
-        case .blue:  return Self.adaptiveColor(lightHex: "EEF3FC", darkHex: "090D16")
-        case .teal:  return Self.adaptiveColor(lightHex: "ECF7F6", darkHex: "071212")
-        case .green: return Self.adaptiveColor(lightHex: "EDF7F0", darkHex: "08120B")
-        case .amber: return Self.adaptiveColor(lightHex: "FAF4EB", darkHex: "130E08")
-        case .rose:  return Self.adaptiveColor(lightHex: "FBF0F2", darkHex: "14090D")
-        case .slate: return Self.adaptiveColor(lightHex: "EFF1F5", darkHex: "0B0D11")
+        case .blue:   return Self.adaptiveColor(lightHex: "EEF3FC", darkHex: "090D16")
+        case .teal:   return Self.adaptiveColor(lightHex: "ECF7F6", darkHex: "071212")
+        case .green:  return Self.adaptiveColor(lightHex: "EDF7F0", darkHex: "08120B")
+        case .amber:  return Self.adaptiveColor(lightHex: "FAF4EB", darkHex: "130E08")
+        case .yellow: return Self.adaptiveColor(lightHex: "FEFCE8", darkHex: "141208")
+        case .rose:   return Self.adaptiveColor(lightHex: "FBF0F2", darkHex: "14090D")
+        case .slate:  return Self.adaptiveColor(lightHex: "EFF1F5", darkHex: "0B0D11")
         }
     }
 
     var shadowColor: Color {
-        buttonColor.opacity(0.32)
+        buttonColor.opacity(usesDarkForeground ? 0.28 : 0.32)
     }
 
     var swatchHex: String {
@@ -651,6 +738,7 @@ enum ThemeColorOption: String, CaseIterable, Identifiable {
         case .teal: return "0D9488"
         case .green: return "16A34A"
         case .amber: return "D97706"
+        case .yellow: return "FACC15"
         case .rose: return "E11D48"
         case .slate: return "334155"
         }

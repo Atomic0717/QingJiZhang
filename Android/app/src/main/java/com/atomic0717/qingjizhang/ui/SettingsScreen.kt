@@ -23,6 +23,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.atomic0717.qingjizhang.data.*
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -31,6 +33,7 @@ fun SettingsScreen(
     repo: LedgerRepository,
     onOpenBudgetEditor: () -> Unit,
     onOpenTipsGuide: () -> Unit,
+    onOpenAppearance: () -> Unit,
     onExportCsv: () -> Unit,
     onExportJson: () -> Unit,
     onImportJson: () -> Unit,
@@ -39,6 +42,7 @@ fun SettingsScreen(
     val qingTheme = LocalQingTheme.current
     val accent = qingTheme.accent
     val needsBackup = repo.needsBackupReminder()
+    val effectiveColor = ThemeColorOption.resolved(repo.themeColor, repo.themeStyle)
 
     var showDataBackupDialog by remember { mutableStateOf(false) }
     var showRecurringDialog by remember { mutableStateOf(false) }
@@ -81,15 +85,21 @@ fun SettingsScreen(
                             trailing = if (activeRules > 0) "$activeRules 条生效" else "未添加",
                             onClick = { showRecurringDialog = true }
                         )
-                        HorizontalDivider(modifier = Modifier.padding(start = 52.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                        SettingsRow(
-                            icon = Icons.Rounded.Lightbulb,
-                            iconTint = accent,
-                            title = "使用提示",
-                            trailing = "功能说明书",
-                            onClick = onOpenTipsGuide
-                        )
                     }
+                }
+            }
+
+            // Lab: Tips Guide
+            item {
+                SectionLabel("实验室")
+                Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
+                    SettingsRow(
+                        icon = Icons.Rounded.Lightbulb,
+                        iconTint = accent,
+                        title = "使用提示",
+                        trailing = "功能说明书",
+                        onClick = onOpenTipsGuide
+                    )
                 }
             }
 
@@ -109,78 +119,17 @@ fun SettingsScreen(
                 }
             }
 
-            // Appearance & 6 Theme Colors
+            // Dedicated Appearance & Theme Entry
             item {
-                SectionLabel("外观与主题")
+                SectionLabel("个性化")
                 Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .padding(3.dp)
-                        ) {
-                            AppearanceMode.entries.forEach { mode ->
-                                val sel = repo.appearanceMode == mode
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(if (sel) MaterialTheme.colorScheme.surface else Color.Transparent)
-                                        .clickable { repo.updateAppearance(mode) }
-                                        .padding(vertical = 7.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(mode.title, fontSize = 13.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal)
-                                }
-                            }
-                        }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text("主题色彩", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("按钮 · 总览卡 · 页面底色联动", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Row(modifier = Modifier.fillMaxWidth()) {
-                                ThemeColorOption.entries.forEach { opt ->
-                                    val sel = repo.themeColor == opt
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clickable { repo.updateThemeColor(opt) },
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(38.dp)
-                                                .then(
-                                                    if (sel) Modifier.border(2.dp, opt.buttonColor(qingTheme.isDark), CircleShape) else Modifier
-                                                ),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(30.dp)
-                                                    .clip(CircleShape)
-                                                    .background(opt.swatchColor),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                if (sel) Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                            }
-                                        }
-                                        Text(
-                                            opt.title,
-                                            fontSize = 10.sp,
-                                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                                            color = if (sel) opt.color(qingTheme.isDark) else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    SettingsRow(
+                        icon = Icons.Rounded.Palette,
+                        iconTint = accent,
+                        title = "外观与主题",
+                        trailing = "${repo.themeStyle.title} · ${effectiveColor.title}",
+                        onClick = onOpenAppearance
+                    )
                 }
             }
 
@@ -194,7 +143,7 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text("应用版本", fontSize = 15.sp)
-                            Text("轻记账 v1.4.1 (Android)", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("轻记账 v1.4.2 (Android)", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         HorizontalDivider(modifier = Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
                         Row(
@@ -278,6 +227,274 @@ private fun SettingsRow(
         }
         Spacer(Modifier.width(4.dp))
         Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppearanceThemeDialog(
+    repo: LedgerRepository,
+    onDismiss: () -> Unit
+) {
+    val qingTheme = LocalQingTheme.current
+    val isImmersive = qingTheme.isImmersive
+    val effectiveColor = ThemeColorOption.resolved(repo.themeColor, repo.themeStyle)
+    val availableColors = if (isImmersive) ThemeColorOption.entries else ThemeColorOption.classicColors
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = MaterialTheme.colorScheme.background,
+            topBar = {
+                CenterAlignedTopAppBar(
+                    colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background
+                    ),
+                    navigationIcon = {
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Rounded.ArrowBack, contentDescription = "返回")
+                        }
+                    },
+                    title = { Text("外观与主题", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                )
+            }
+        ) { innerPadding ->
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(top = 6.dp, bottom = 28.dp)
+            ) {
+                // Live Preview Card
+                item {
+                    SectionLabel("实时效果预览")
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (isImmersive) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(qingTheme.heroGradient)
+                                    .padding(16.dp)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text("本月支出", fontSize = 12.sp, color = qingTheme.heroSecondaryText)
+                                        Text(
+                                            "筛选",
+                                            fontSize = 11.sp,
+                                            color = qingTheme.heroPrimaryText,
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(qingTheme.heroSubtleSurface)
+                                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                    Text("¥2,480.00", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = qingTheme.heroPrimaryText)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                                        Text("收入 ¥8,500.00", fontSize = 12.sp, color = qingTheme.heroSecondaryText)
+                                        Text("结余 ¥6,020.00", fontSize = 12.sp, color = qingTheme.heroSecondaryText)
+                                    }
+                                }
+                            }
+                        } else {
+                            Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface) {
+                                Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text("本月支出", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(
+                                            "筛选",
+                                            fontSize = 11.sp,
+                                            color = qingTheme.accent,
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(qingTheme.accent.copy(alpha = 0.14f))
+                                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                    Text("¥2,480.00", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                                        Text("收入 ¥8,500.00", fontSize = 12.sp, color = PositiveGreen, fontWeight = FontWeight.Medium)
+                                        Text("结余 ¥6,020.00", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(qingTheme.buttonColor)
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text("主按钮效果", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = qingTheme.onButtonColor)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (isImmersive) qingTheme.buttonColor.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text("#标签胶囊", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = qingTheme.accent)
+                            }
+                            Spacer(Modifier.weight(1f))
+                            Text("${repo.themeStyle.title} · ${effectiveColor.title}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+
+                // Appearance Mode
+                item {
+                    SectionLabel("外观模式")
+                    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .padding(3.dp)
+                        ) {
+                            AppearanceMode.entries.forEach { mode ->
+                                val sel = repo.appearanceMode == mode
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (sel) MaterialTheme.colorScheme.surface else Color.Transparent)
+                                        .clickable { repo.updateAppearance(mode) }
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(mode.title, fontSize = 13.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Theme Style Switcher
+                item {
+                    SectionLabel("主题风格")
+                    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
+                        Column {
+                            ThemeStyle.entries.forEachIndexed { idx, style ->
+                                val sel = repo.themeStyle == style
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { repo.updateThemeStyle(style) }
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (style == ThemeStyle.IMMERSIVE) qingTheme.buttonColor else MaterialTheme.colorScheme.surfaceVariant),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (style == ThemeStyle.IMMERSIVE) Icons.Rounded.AutoAwesome else Icons.Rounded.Layers,
+                                            contentDescription = null,
+                                            tint = if (style == ThemeStyle.IMMERSIVE) qingTheme.onButtonColor else qingTheme.accent,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(style.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                            Text(
+                                                text = if (style == ThemeStyle.IMMERSIVE) "7 色可选" else "4 色精选",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = qingTheme.accent,
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(qingTheme.accent.copy(alpha = 0.13f))
+                                                    .padding(horizontal = 6.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                        Text(style.subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Icon(
+                                        imageVector = if (sel) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                        contentDescription = null,
+                                        tint = if (sel) qingTheme.accent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                if (idx < ThemeStyle.entries.lastIndex) {
+                                    HorizontalDivider(modifier = Modifier.padding(start = 64.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Color Palette (7 colors in 4-col grid for Immersive, 4 colors in 1 row for Classic)
+                item {
+                    SectionLabel(if (isImmersive) "沉浸主题色（7 套）" else "经典纯色（4 套）")
+                    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            availableColors.chunked(4).forEach { rowItems ->
+                                Row(modifier = Modifier.fillMaxWidth()) {
+                                    rowItems.forEach { opt ->
+                                        val sel = effectiveColor == opt
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable { repo.updateThemeColor(opt) },
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(44.dp)
+                                                    .then(
+                                                        if (sel) Modifier.border(2.2.dp, opt.color(qingTheme.isDark), CircleShape) else Modifier
+                                                    ),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(34.dp)
+                                                        .clip(CircleShape)
+                                                        .background(opt.swatchColor),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    if (sel) Icon(Icons.Rounded.Check, contentDescription = null, tint = opt.onButtonColor, modifier = Modifier.size(16.dp))
+                                                }
+                                            }
+                                            Text(
+                                                opt.title,
+                                                fontSize = 11.sp,
+                                                fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                                                color = if (sel) opt.color(qingTheme.isDark) else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    repeat(4 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                                }
+                            }
+                            Text(
+                                text = if (isImmersive) "沉浸换肤会同步更改明细/资产/统计顶部渐变总览卡、全站按钮以及页面柔和背景底色。"
+                                else "经典纯色延续 v1.4.0 极简纯白/深灰卡片与系统净底色，仅在图标、按钮和关键选中态以强调色点缀。",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

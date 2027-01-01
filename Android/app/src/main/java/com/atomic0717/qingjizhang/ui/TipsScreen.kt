@@ -204,13 +204,16 @@ fun TipsGuideDialog(onDismiss: () -> Unit) {
                                         modifier = Modifier
                                             .size(48.dp)
                                             .clip(RoundedCornerShape(14.dp))
-                                            .background(qingTheme.heroGradient),
+                                            .then(
+                                                if (qingTheme.isImmersive) Modifier.background(qingTheme.heroGradient)
+                                                else Modifier.background(qingTheme.buttonColor)
+                                            ),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             Icons.Rounded.Lightbulb,
                                             contentDescription = null,
-                                            tint = Color.White,
+                                            tint = qingTheme.onButtonColor,
                                             modifier = Modifier.size(26.dp)
                                         )
                                     }

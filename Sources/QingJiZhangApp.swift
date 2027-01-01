@@ -8,14 +8,19 @@ struct QingJiZhangApp: App {
 
     @AppStorage("appearanceMode") private var appearanceModeRaw: String = AppearanceMode.system.rawValue
     @AppStorage("themeColor") private var themeColorRaw: String = ThemeColorOption.blue.rawValue
+    @AppStorage("themeStyle") private var themeStyleRaw: String = ThemeStyle.immersive.rawValue
     @AppStorage("backupReminderDays") private var backupReminderDays: Int = BackupReminderInterval.biweekly.rawValue
 
     private var appearanceMode: AppearanceMode {
         AppearanceMode(rawValue: appearanceModeRaw) ?? .system
     }
 
+    private var themeStyle: ThemeStyle {
+        ThemeStyle(rawValue: themeStyleRaw) ?? .immersive
+    }
+
     private var themeAccent: Color {
-        (ThemeColorOption(rawValue: themeColorRaw) ?? .blue).color
+        ThemeColorOption.resolved(raw: themeColorRaw, style: themeStyle).color
     }
 
     var body: some Scene {

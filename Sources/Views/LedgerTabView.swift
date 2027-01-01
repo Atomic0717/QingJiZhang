@@ -4,6 +4,7 @@ import UIKit
 struct LedgerTabView: View {
     @EnvironmentObject private var store: LedgerStore
     @AppStorage("themeColor") private var themeColorRaw: String = ThemeColorOption.blue.rawValue
+    @AppStorage("themeStyle") private var themeStyleRaw: String = ThemeStyle.immersive.rawValue
     @AppStorage("privacyMode") private var privacyMode: Bool = false
 
     enum DisplayMode: String, CaseIterable {
@@ -33,12 +34,24 @@ struct LedgerTabView: View {
     @State private var viewingReceiptImage: UIImage?
     @State private var showBudgetSheet: Bool = false
 
+    private var themeStyle: ThemeStyle {
+        ThemeStyle(rawValue: themeStyleRaw) ?? .immersive
+    }
+
+    private var isImmersive: Bool {
+        themeStyle == .immersive
+    }
+
     private var currentTheme: ThemeColorOption {
-        ThemeColorOption(rawValue: themeColorRaw) ?? .blue
+        ThemeColorOption.resolved(raw: themeColorRaw, style: themeStyle)
     }
 
     private var themeAccent: Color {
         currentTheme.color
+    }
+
+    private var pageBg: Color {
+        currentTheme.effectivePageBackground(style: themeStyle)
     }
 
     private var hasActiveFilter: Bool {
@@ -217,7 +230,7 @@ struct LedgerTabView: View {
                 }
                 .listStyle(.insetGrouped)
                 .scrollContentBackground(.hidden)
-                .background(currentTheme.pageBackground)
+                .background(pageBg)
                 .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "搜索备注、分类、账户或 #标签")
 
                 // Floating quick-add button
@@ -229,7 +242,7 @@ struct LedgerTabView: View {
                 } label: {
                     Image(systemName: "plus")
                         .font(.title2.weight(.semibold))
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(currentTheme.onButtonColor)
                         .frame(width: 58, height: 58)
                         .background(currentTheme.buttonColor, in: Circle())
                         .shadow(color: currentTheme.shadowColor, radius: 10, x: 0, y: 5)
@@ -389,7 +402,7 @@ struct LedgerTabView: View {
     // MARK: - Header & Summary Card
 
     private var monthSwitcher: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             Button {
                 shiftMonth(by: -1)
             } label: {
@@ -398,15 +411,14 @@ struct LedgerTabView: View {
                     .foregroundStyle(Color.secondary)
                     .frame(width: 26, height: 28)
             }
+            .buttonStyle(.plain)
 
             Button {
                 let gen = UIImpactFeedbackGenerator(style: .light)
                 gen.impactOccurred()
-                withAnimation(.easeInOut(duration: 0.22)) {
-                    displayMode = (displayMode == .list) ? .calendar : .list
-                    if displayMode == .calendar {
-                        syncCalendarSelectionToMonth()
-                    }
+                displayMode = (displayMode == .list) ? .calendar : .list
+                if displayMode == .calendar {
+                    syncCalendarSelectionToMonth()
                 }
             } label: {
                 HStack(spacing: 4) {
@@ -414,9 +426,11 @@ struct LedgerTabView: View {
                         .font(.headline)
                         .monospacedDigit()
                         .foregroundStyle(Color.primary)
+                        .fixedSize()
                     Image(systemName: displayMode == .calendar ? "list.bullet" : "calendar")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(displayMode == .calendar ? themeAccent : Color.secondary)
+                        .frame(width: 15, height: 15)
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
@@ -436,80 +450,153 @@ struct LedgerTabView: View {
                     .foregroundStyle(Color.secondary)
                     .frame(width: 26, height: 28)
             }
+            .buttonStyle(.plain)
         }
+        .transaction { $0.animation = nil }
     }
 
+    @ViewBuilder
     private var summaryCard: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("本月支出")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(Color.white.opacity(0.8))
-                Text(Formatters.maskedCurrency(monthExpense, isHidden: privacyMode))
-                    .font(.system(size: 32, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(Color.white)
-            }
-
-            HStack(spacing: 24) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("本月收入")
-                        .font(.caption)
-                        .foregroundStyle(Color.white.opacity(0.75))
-                    Text(Formatters.maskedCurrency(monthIncome, isHidden: privacyMode))
-                        .font(.subheadline.weight(.semibold))
+        if isImmersive {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("本月支出")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(currentTheme.heroSecondaryText)
+                    Text(Formatters.maskedCurrency(monthExpense, isHidden: privacyMode))
+                        .font(.system(size: 32, weight: .bold, design: .rounded))
                         .monospacedDigit()
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(currentTheme.heroPrimaryText)
                 }
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("本月结余")
-                        .font(.caption)
-                        .foregroundStyle(Color.white.opacity(0.75))
-                    Text(Formatters.maskedCurrency(monthBalance, isHidden: privacyMode))
-                        .font(.subheadline.weight(.semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(monthBalance >= 0 ? Color.white : Color(hex: "FDE68A"))
-                }
-
-                Spacer()
-
-                if displayMode == .list {
-                    Button {
-                        let gen = UIImpactFeedbackGenerator(style: .light)
-                        gen.impactOccurred()
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            showFilterPanel.toggle()
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "line.3.horizontal.decrease.circle")
-                                .font(.caption.weight(.semibold))
-                            Text(hasActiveFilter ? "筛选中" : "筛选")
-                                .font(.caption.weight(.medium))
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(
-                            Color.white.opacity((showFilterPanel || hasActiveFilter) ? 0.30 : 0.18),
-                            in: Capsule()
-                        )
-                        .foregroundStyle(Color.white)
+                HStack(spacing: 24) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("本月收入")
+                            .font(.caption)
+                            .foregroundStyle(currentTheme.heroSecondaryText)
+                        Text(Formatters.maskedCurrency(monthIncome, isHidden: privacyMode))
+                            .font(.subheadline.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(currentTheme.heroPrimaryText)
                     }
-                    .buttonStyle(.plain)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("本月结余")
+                            .font(.caption)
+                            .foregroundStyle(currentTheme.heroSecondaryText)
+                        Text(Formatters.maskedCurrency(monthBalance, isHidden: privacyMode))
+                            .font(.subheadline.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(monthBalance >= 0 ? currentTheme.heroPrimaryText : currentTheme.heroAlertText)
+                    }
+
+                    Spacer()
+
+                    if displayMode == .list {
+                        Button {
+                            let gen = UIImpactFeedbackGenerator(style: .light)
+                            gen.impactOccurred()
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                showFilterPanel.toggle()
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "line.3.horizontal.decrease.circle")
+                                    .font(.caption.weight(.semibold))
+                                Text(hasActiveFilter ? "筛选中" : "筛选")
+                                    .font(.caption.weight(.medium))
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(
+                                (showFilterPanel || hasActiveFilter) ? currentTheme.heroActiveSurface : currentTheme.heroSubtleSurface,
+                                in: Capsule()
+                            )
+                            .foregroundStyle(currentTheme.heroPrimaryText)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                if store.monthlyBudget > 0 {
+                    Rectangle()
+                        .fill(currentTheme.heroDivider)
+                        .frame(height: 0.6)
+                    budgetSection(onHero: true)
                 }
             }
+            .padding(18)
+            .background(currentTheme.heroGradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .shadow(color: currentTheme.shadowColor, radius: 10, x: 0, y: 4)
+        } else {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("本月支出")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Color.secondary)
+                    Text(Formatters.maskedCurrency(monthExpense, isHidden: privacyMode))
+                        .font(.system(size: 32, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.primary)
+                }
 
-            if store.monthlyBudget > 0 {
-                Rectangle()
-                    .fill(Color.white.opacity(0.22))
-                    .frame(height: 0.6)
-                budgetSection
+                HStack(spacing: 24) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("本月收入")
+                            .font(.caption)
+                            .foregroundStyle(Color.secondary)
+                        Text(Formatters.maskedCurrency(monthIncome, isHidden: privacyMode))
+                            .font(.subheadline.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(Color.green)
+                    }
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("本月结余")
+                            .font(.caption)
+                            .foregroundStyle(Color.secondary)
+                        Text(Formatters.maskedCurrency(monthBalance, isHidden: privacyMode))
+                            .font(.subheadline.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(monthBalance >= 0 ? Color.primary : Color.red)
+                    }
+
+                    Spacer()
+
+                    if displayMode == .list {
+                        Button {
+                            let gen = UIImpactFeedbackGenerator(style: .light)
+                            gen.impactOccurred()
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                showFilterPanel.toggle()
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "line.3.horizontal.decrease.circle")
+                                    .font(.caption.weight(.semibold))
+                                Text(hasActiveFilter ? "筛选中" : "筛选")
+                                    .font(.caption.weight(.medium))
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(
+                                (showFilterPanel || hasActiveFilter) ? themeAccent.opacity(0.15) : Color(.tertiarySystemFill),
+                                in: Capsule()
+                            )
+                            .foregroundStyle((showFilterPanel || hasActiveFilter) ? themeAccent : Color.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                if store.monthlyBudget > 0 {
+                    Divider()
+                    budgetSection(onHero: false)
+                }
             }
+            .padding(18)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
-        .padding(18)
-        .background(currentTheme.heroGradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .shadow(color: currentTheme.shadowColor, radius: 10, x: 0, y: 4)
     }
 
     // MARK: - Global Multi-Filter & Live Totals Bar
@@ -536,10 +623,10 @@ struct LedgerTabView: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .background(
-                            searchAllTime ? currentTheme.buttonColor : Color(.tertiarySystemFill),
+                            searchAllTime ? (isImmersive ? currentTheme.buttonColor : themeAccent.opacity(0.16)) : Color(.tertiarySystemFill),
                             in: Capsule()
                         )
-                        .foregroundStyle(searchAllTime ? Color.white : Color.primary)
+                        .foregroundStyle(searchAllTime ? (isImmersive ? currentTheme.onButtonColor : themeAccent) : Color.primary)
                     }
                     .buttonStyle(.plain)
 
@@ -650,8 +737,8 @@ struct LedgerTabView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(isActive ? currentTheme.buttonColor : Color(.tertiarySystemFill), in: Capsule())
-        .foregroundStyle(isActive ? Color.white : Color.primary)
+        .background(isActive ? (isImmersive ? currentTheme.buttonColor : themeAccent.opacity(0.16)) : Color(.tertiarySystemFill), in: Capsule())
+        .foregroundStyle(isActive ? (isImmersive ? currentTheme.onButtonColor : themeAccent) : Color.primary)
     }
 
     private func resetFilters() {
@@ -664,13 +751,15 @@ struct LedgerTabView: View {
     }
 
     @ViewBuilder
-    private var budgetSection: some View {
+    private func budgetSection(onHero: Bool) -> some View {
         if store.monthlyBudget > 0 {
             let ratio = monthExpense / store.monthlyBudget
             let clamped = min(max(ratio, 0), 1)
             let isOver = ratio > 1.0
             let isWarning = ratio >= 0.8 && !isOver
-            let barColor: Color = isOver ? Color(hex: "FCA5A5") : (isWarning ? Color(hex: "FDE68A") : Color.white)
+            let barColor: Color = onHero
+                ? (isOver ? currentTheme.heroOverBudgetColor : (isWarning ? currentTheme.heroAlertText : currentTheme.heroProgressFill))
+                : (isOver ? Color.red : (isWarning ? Color.orange : themeAccent))
             let remaining = store.monthlyBudget - monthExpense
 
             Button {
@@ -681,21 +770,21 @@ struct LedgerTabView: View {
                         HStack(spacing: 5) {
                             Text("月度预算 \(Formatters.maskedCurrency(store.monthlyBudget, isHidden: privacyMode))")
                                 .font(.caption.weight(.medium))
-                                .foregroundStyle(Color.white.opacity(0.82))
+                                .foregroundStyle(onHero ? currentTheme.heroSecondaryText : Color.secondary)
                             if isOver {
                                 Text("已超支")
                                     .font(.caption2.weight(.semibold))
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
-                                    .background(Color.white.opacity(0.22), in: Capsule())
-                                    .foregroundStyle(Color(hex: "FCA5A5"))
+                                    .background(onHero ? currentTheme.heroSubtleSurface : Color.red.opacity(0.14), in: Capsule())
+                                    .foregroundStyle(onHero ? currentTheme.heroOverBudgetColor : Color.red)
                             } else if isWarning {
                                 Text("即将用完")
                                     .font(.caption2.weight(.semibold))
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
-                                    .background(Color.white.opacity(0.22), in: Capsule())
-                                    .foregroundStyle(Color(hex: "FDE68A"))
+                                    .background(onHero ? currentTheme.heroSubtleSurface : Color.orange.opacity(0.14), in: Capsule())
+                                    .foregroundStyle(onHero ? currentTheme.heroAlertText : Color.orange)
                             }
                         }
 
@@ -704,13 +793,13 @@ struct LedgerTabView: View {
                         Text(isOver ? "超支 \(Formatters.maskedCurrency(abs(remaining), isHidden: privacyMode))" : "剩余 \(Formatters.maskedCurrency(remaining, isHidden: privacyMode))")
                             .font(.caption.weight(.semibold))
                             .monospacedDigit()
-                            .foregroundStyle(isOver ? Color(hex: "FCA5A5") : Color.white)
+                            .foregroundStyle(onHero ? (isOver ? currentTheme.heroOverBudgetColor : currentTheme.heroPrimaryText) : (isOver ? Color.red : Color.primary))
                     }
 
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
                             Capsule()
-                                .fill(Color.white.opacity(0.24))
+                                .fill(onHero ? currentTheme.heroProgressTrack : Color(.tertiarySystemFill))
                                 .frame(height: 7)
                             Capsule()
                                 .fill(barColor)
@@ -723,12 +812,12 @@ struct LedgerTabView: View {
                     HStack {
                         Text(String(format: "已使用 %.0f%%", ratio * 100))
                             .font(.caption2)
-                            .foregroundStyle(Color.white.opacity(0.78))
+                            .foregroundStyle(onHero ? currentTheme.heroSecondaryText : Color.secondary)
                         Spacer()
                         if let daily = store.remainingDailyBudget(forMonth: selectedMonth, spent: monthExpense), !isOver {
                             Text("日均可用 \(Formatters.maskedCurrency(daily, isHidden: privacyMode))")
                                 .font(.caption2)
-                                .foregroundStyle(Color.white.opacity(0.78))
+                                .foregroundStyle(onHero ? currentTheme.heroSecondaryText : Color.secondary)
                                 .monospacedDigit()
                         }
                     }

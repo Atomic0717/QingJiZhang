@@ -4,6 +4,7 @@ import UIKit
 struct CategoriesTabView: View {
     @EnvironmentObject private var store: LedgerStore
     @AppStorage("themeColor") private var themeColorRaw: String = ThemeColorOption.blue.rawValue
+    @AppStorage("themeStyle") private var themeStyleRaw: String = ThemeStyle.immersive.rawValue
 
     @Binding var showAddCategorySheet: Bool
     @Binding var isReordering: Bool
@@ -49,8 +50,12 @@ struct CategoriesTabView: View {
     @State private var inspectingCategory: Category?
     @State private var quickAddCategory: Category?
 
+    private var themeStyle: ThemeStyle {
+        ThemeStyle(rawValue: themeStyleRaw) ?? .immersive
+    }
+
     private var currentTheme: ThemeColorOption {
-        ThemeColorOption(rawValue: themeColorRaw) ?? .blue
+        ThemeColorOption.resolved(raw: themeColorRaw, style: themeStyle)
     }
 
     private var themeAccent: Color {
@@ -257,7 +262,7 @@ struct CategoriesTabView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(currentTheme.pageBackground)
+        .background(currentTheme.effectivePageBackground(style: themeStyle))
         .environment(\.editMode, .constant(isReordering ? .active : .inactive))
         .onAppear {
             canReorder = (sortMode == .customOrder)

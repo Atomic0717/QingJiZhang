@@ -79,48 +79,90 @@ fun AssetsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(bottom = 24.dp)
         ) {
-            // Net Worth Hero Card (Style A Gradient)
+            // Net Worth Card (Immersive Gradient vs Classic Pure)
             item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(qingTheme.heroGradient)
-                ) {
-                    Column(
+                if (qingTheme.isImmersive) {
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(qingTheme.heroGradient)
                     ) {
-                        Column {
-                            Text("净资产", fontSize = 12.sp, color = Color.White.copy(alpha = 0.80f))
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = Formatters.maskedCurrency(repo.netWorth, privacy),
-                                fontSize = 30.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (repo.netWorth >= 0) Color.White else HeroWarmHighlight
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
                             Column {
-                                Text("总资产", fontSize = 12.sp, color = Color.White.copy(alpha = 0.75f))
+                                Text("净资产", fontSize = 12.sp, color = qingTheme.heroSecondaryText)
+                                Spacer(Modifier.height(2.dp))
                                 Text(
-                                    text = Formatters.maskedCurrency(repo.totalPositiveAssets, privacy),
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color.White
+                                    text = Formatters.maskedCurrency(repo.netWorth, privacy),
+                                    fontSize = 30.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (repo.netWorth >= 0) qingTheme.heroPrimaryText else qingTheme.heroAlertText
                                 )
                             }
+                            Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                                Column {
+                                    Text("总资产", fontSize = 12.sp, color = qingTheme.heroSecondaryText)
+                                    Text(
+                                        text = Formatters.maskedCurrency(repo.totalPositiveAssets, privacy),
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = qingTheme.heroPrimaryText
+                                    )
+                                }
+                                Column {
+                                    Text("总负债", fontSize = 12.sp, color = qingTheme.heroSecondaryText)
+                                    Text(
+                                        text = Formatters.maskedCurrency(repo.totalLiabilities, privacy),
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (repo.totalLiabilities > 0) qingTheme.heroAlertText else qingTheme.heroSecondaryText
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
                             Column {
-                                Text("总负债", fontSize = 12.sp, color = Color.White.copy(alpha = 0.75f))
+                                Text("净资产", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.height(2.dp))
                                 Text(
-                                    text = Formatters.maskedCurrency(repo.totalLiabilities, privacy),
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (repo.totalLiabilities > 0) HeroWarmHighlight else Color.White.copy(alpha = 0.72f)
+                                    text = Formatters.maskedCurrency(repo.netWorth, privacy),
+                                    fontSize = 30.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (repo.netWorth >= 0) MaterialTheme.colorScheme.onSurface else DangerRed
                                 )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                                Column {
+                                    Text("总资产", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        text = Formatters.maskedCurrency(repo.totalPositiveAssets, privacy),
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = PositiveGreen
+                                    )
+                                }
+                                Column {
+                                    Text("总负债", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        text = Formatters.maskedCurrency(repo.totalLiabilities, privacy),
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (repo.totalLiabilities > 0) DangerRed else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }
@@ -439,6 +481,7 @@ private fun AccountEditorDialog(
     var isDebt by remember { mutableStateOf((editing?.balance ?: 0.0) < 0) }
     var includeInTotal by remember { mutableStateOf(editing?.includeInTotal ?: true) }
     val btnColor = LocalQingTheme.current.buttonColor
+    val onBtnColor = LocalQingTheme.current.onButtonColor
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -473,7 +516,7 @@ private fun AccountEditorDialog(
                                 .padding(vertical = 6.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(item.title.take(2), fontSize = 11.sp, color = if (sel) Color.White else MaterialTheme.colorScheme.onSurface)
+                            Text(item.title.take(2), fontSize = 11.sp, color = if (sel) onBtnColor else MaterialTheme.colorScheme.onSurface)
                         }
                     }
                 }
