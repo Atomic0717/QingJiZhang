@@ -1,6 +1,7 @@
 package com.atomic0717.qingjizhang.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,7 +36,8 @@ fun SettingsScreen(
     onImportJson: () -> Unit,
     onImportExternalBill: () -> Unit
 ) {
-    val accent = MaterialTheme.colorScheme.primary
+    val qingTheme = LocalQingTheme.current
+    val accent = qingTheme.accent
     val needsBackup = repo.needsBackupReminder()
 
     var showDataBackupDialog by remember { mutableStateOf(false) }
@@ -82,7 +84,7 @@ fun SettingsScreen(
                         HorizontalDivider(modifier = Modifier.padding(start = 52.dp), color = MaterialTheme.colorScheme.outlineVariant)
                         SettingsRow(
                             icon = Icons.Rounded.Lightbulb,
-                            iconTint = Color(0xFFF59E0B),
+                            iconTint = accent,
                             title = "使用提示",
                             trailing = "功能说明书",
                             onClick = onOpenTipsGuide
@@ -136,7 +138,10 @@ fun SettingsScreen(
                         }
 
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("主题强调色", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("主题色彩", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("按钮 · 总览卡 · 页面底色联动", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                             Row(modifier = Modifier.fillMaxWidth()) {
                                 ThemeColorOption.entries.forEach { opt ->
                                     val sel = repo.themeColor == opt
@@ -149,17 +154,27 @@ fun SettingsScreen(
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(32.dp)
-                                                .clip(CircleShape)
-                                                .background(opt.swatchColor),
+                                                .size(38.dp)
+                                                .then(
+                                                    if (sel) Modifier.border(2.dp, opt.buttonColor(qingTheme.isDark), CircleShape) else Modifier
+                                                ),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            if (sel) Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(30.dp)
+                                                    .clip(CircleShape)
+                                                    .background(opt.swatchColor),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                if (sel) Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                            }
                                         }
                                         Text(
                                             opt.title,
                                             fontSize = 10.sp,
-                                            color = if (sel) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (sel) opt.color(qingTheme.isDark) else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
@@ -179,7 +194,7 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text("应用版本", fontSize = 15.sp)
-                            Text("轻记账 v1.4.0 (Android)", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("轻记账 v1.4.1 (Android)", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         HorizontalDivider(modifier = Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
                         Row(

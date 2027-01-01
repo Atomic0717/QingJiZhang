@@ -20,8 +20,12 @@ struct TipGuideTopic: Identifiable {
 struct TipsGuideView: View {
     @AppStorage("themeColor") private var themeColorRaw: String = ThemeColorOption.blue.rawValue
 
+    private var currentTheme: ThemeColorOption {
+        ThemeColorOption(rawValue: themeColorRaw) ?? .blue
+    }
+
     private var themeAccent: Color {
-        (ThemeColorOption(rawValue: themeColorRaw) ?? .blue).color
+        currentTheme.color
     }
 
     private let topics: [TipGuideTopic] = [
@@ -145,7 +149,7 @@ struct TipsGuideView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(currentTheme.pageBackground)
         .navigationTitle("使用提示")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -155,13 +159,7 @@ struct TipsGuideView: View {
             HStack(spacing: 12) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [Color(hex: "F59E0B"), Color(hex: "EA580C")],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
+                        .fill(currentTheme.heroGradient)
                         .frame(width: 50, height: 50)
                     Image(systemName: "lightbulb.fill")
                         .font(.title2.weight(.semibold))
@@ -246,7 +244,12 @@ struct TipsGuideView: View {
 }
 
 struct TipGuideDetailView: View {
+    @AppStorage("themeColor") private var themeColorRaw: String = ThemeColorOption.blue.rawValue
     let topic: TipGuideTopic
+
+    private var currentTheme: ThemeColorOption {
+        ThemeColorOption(rawValue: themeColorRaw) ?? .blue
+    }
 
     var body: some View {
         let color = Color(hex: topic.colorHex)
@@ -324,7 +327,7 @@ struct TipGuideDetailView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(currentTheme.pageBackground)
         .navigationTitle(topic.title)
         .navigationBarTitleDisplayMode(.inline)
     }

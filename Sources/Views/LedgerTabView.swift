@@ -33,8 +33,12 @@ struct LedgerTabView: View {
     @State private var viewingReceiptImage: UIImage?
     @State private var showBudgetSheet: Bool = false
 
+    private var currentTheme: ThemeColorOption {
+        ThemeColorOption(rawValue: themeColorRaw) ?? .blue
+    }
+
     private var themeAccent: Color {
-        (ThemeColorOption(rawValue: themeColorRaw) ?? .blue).color
+        currentTheme.color
     }
 
     private var hasActiveFilter: Bool {
@@ -212,6 +216,8 @@ struct LedgerTabView: View {
                         .listRowSeparator(.hidden)
                 }
                 .listStyle(.insetGrouped)
+                .scrollContentBackground(.hidden)
+                .background(currentTheme.pageBackground)
                 .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "搜索备注、分类、账户或 #标签")
 
                 // Floating quick-add button
@@ -225,8 +231,8 @@ struct LedgerTabView: View {
                         .font(.title2.weight(.semibold))
                         .foregroundStyle(Color.white)
                         .frame(width: 58, height: 58)
-                        .background(themeAccent, in: Circle())
-                        .shadow(color: themeAccent.opacity(0.35), radius: 10, x: 0, y: 5)
+                        .background(currentTheme.buttonColor, in: Circle())
+                        .shadow(color: currentTheme.shadowColor, radius: 10, x: 0, y: 5)
                 }
                 .padding(.trailing, 20)
                 .padding(.bottom, 18)
@@ -438,32 +444,32 @@ struct LedgerTabView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("本月支出")
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(Color.secondary)
+                    .foregroundStyle(Color.white.opacity(0.8))
                 Text(Formatters.maskedCurrency(monthExpense, isHidden: privacyMode))
                     .font(.system(size: 32, weight: .bold, design: .rounded))
                     .monospacedDigit()
-                    .foregroundStyle(Color.primary)
+                    .foregroundStyle(Color.white)
             }
 
             HStack(spacing: 24) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("本月收入")
                         .font(.caption)
-                        .foregroundStyle(Color.secondary)
+                        .foregroundStyle(Color.white.opacity(0.75))
                     Text(Formatters.maskedCurrency(monthIncome, isHidden: privacyMode))
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
-                        .foregroundStyle(Color.green)
+                        .foregroundStyle(Color.white)
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("本月结余")
                         .font(.caption)
-                        .foregroundStyle(Color.secondary)
+                        .foregroundStyle(Color.white.opacity(0.75))
                     Text(Formatters.maskedCurrency(monthBalance, isHidden: privacyMode))
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
-                        .foregroundStyle(monthBalance >= 0 ? Color.primary : Color.red)
+                        .foregroundStyle(monthBalance >= 0 ? Color.white : Color(hex: "FDE68A"))
                 }
 
                 Spacer()
@@ -485,22 +491,25 @@ struct LedgerTabView: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
                         .background(
-                            (showFilterPanel || hasActiveFilter) ? themeAccent.opacity(0.15) : Color(.tertiarySystemFill),
+                            Color.white.opacity((showFilterPanel || hasActiveFilter) ? 0.30 : 0.18),
                             in: Capsule()
                         )
-                        .foregroundStyle((showFilterPanel || hasActiveFilter) ? themeAccent : Color.secondary)
+                        .foregroundStyle(Color.white)
                     }
                     .buttonStyle(.plain)
                 }
             }
 
             if store.monthlyBudget > 0 {
-                Divider()
+                Rectangle()
+                    .fill(Color.white.opacity(0.22))
+                    .frame(height: 0.6)
                 budgetSection
             }
         }
         .padding(18)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(currentTheme.heroGradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .shadow(color: currentTheme.shadowColor, radius: 10, x: 0, y: 4)
     }
 
     // MARK: - Global Multi-Filter & Live Totals Bar
@@ -527,10 +536,10 @@ struct LedgerTabView: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .background(
-                            searchAllTime ? themeAccent.opacity(0.16) : Color(.tertiarySystemFill),
+                            searchAllTime ? currentTheme.buttonColor : Color(.tertiarySystemFill),
                             in: Capsule()
                         )
-                        .foregroundStyle(searchAllTime ? themeAccent : Color.primary)
+                        .foregroundStyle(searchAllTime ? Color.white : Color.primary)
                     }
                     .buttonStyle(.plain)
 
@@ -641,8 +650,8 @@ struct LedgerTabView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(isActive ? themeAccent.opacity(0.16) : Color(.tertiarySystemFill), in: Capsule())
-        .foregroundStyle(isActive ? themeAccent : Color.primary)
+        .background(isActive ? currentTheme.buttonColor : Color(.tertiarySystemFill), in: Capsule())
+        .foregroundStyle(isActive ? Color.white : Color.primary)
     }
 
     private func resetFilters() {
@@ -661,7 +670,7 @@ struct LedgerTabView: View {
             let clamped = min(max(ratio, 0), 1)
             let isOver = ratio > 1.0
             let isWarning = ratio >= 0.8 && !isOver
-            let barColor: Color = isOver ? Color.red : (isWarning ? Color.orange : themeAccent)
+            let barColor: Color = isOver ? Color(hex: "FCA5A5") : (isWarning ? Color(hex: "FDE68A") : Color.white)
             let remaining = store.monthlyBudget - monthExpense
 
             Button {
@@ -672,21 +681,21 @@ struct LedgerTabView: View {
                         HStack(spacing: 5) {
                             Text("月度预算 \(Formatters.maskedCurrency(store.monthlyBudget, isHidden: privacyMode))")
                                 .font(.caption.weight(.medium))
-                                .foregroundStyle(Color.secondary)
+                                .foregroundStyle(Color.white.opacity(0.82))
                             if isOver {
                                 Text("已超支")
                                     .font(.caption2.weight(.semibold))
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
-                                    .background(Color.red.opacity(0.14), in: Capsule())
-                                    .foregroundStyle(Color.red)
+                                    .background(Color.white.opacity(0.22), in: Capsule())
+                                    .foregroundStyle(Color(hex: "FCA5A5"))
                             } else if isWarning {
                                 Text("即将用完")
                                     .font(.caption2.weight(.semibold))
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
-                                    .background(Color.orange.opacity(0.14), in: Capsule())
-                                    .foregroundStyle(Color.orange)
+                                    .background(Color.white.opacity(0.22), in: Capsule())
+                                    .foregroundStyle(Color(hex: "FDE68A"))
                             }
                         }
 
@@ -695,13 +704,13 @@ struct LedgerTabView: View {
                         Text(isOver ? "超支 \(Formatters.maskedCurrency(abs(remaining), isHidden: privacyMode))" : "剩余 \(Formatters.maskedCurrency(remaining, isHidden: privacyMode))")
                             .font(.caption.weight(.semibold))
                             .monospacedDigit()
-                            .foregroundStyle(isOver ? Color.red : Color.primary)
+                            .foregroundStyle(isOver ? Color(hex: "FCA5A5") : Color.white)
                     }
 
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
                             Capsule()
-                                .fill(Color(.tertiarySystemFill))
+                                .fill(Color.white.opacity(0.24))
                                 .frame(height: 7)
                             Capsule()
                                 .fill(barColor)
@@ -714,12 +723,12 @@ struct LedgerTabView: View {
                     HStack {
                         Text(String(format: "已使用 %.0f%%", ratio * 100))
                             .font(.caption2)
-                            .foregroundStyle(Color.secondary)
+                            .foregroundStyle(Color.white.opacity(0.78))
                         Spacer()
                         if let daily = store.remainingDailyBudget(forMonth: selectedMonth, spent: monthExpense), !isOver {
                             Text("日均可用 \(Formatters.maskedCurrency(daily, isHidden: privacyMode))")
                                 .font(.caption2)
-                                .foregroundStyle(Color.secondary)
+                                .foregroundStyle(Color.white.opacity(0.78))
                                 .monospacedDigit()
                         }
                     }

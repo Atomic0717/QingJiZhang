@@ -9,8 +9,12 @@ struct SettingsTabView: View {
 
     @State private var showBudgetSheet = false
 
+    private var currentTheme: ThemeColorOption {
+        ThemeColorOption(rawValue: themeColorRaw) ?? .blue
+    }
+
     private var themeAccent: Color {
-        (ThemeColorOption(rawValue: themeColorRaw) ?? .blue).color
+        currentTheme.color
     }
 
     private var needsBackup: Bool {
@@ -78,7 +82,7 @@ struct SettingsTabView: View {
                                     .foregroundStyle(Color.primary)
                             } icon: {
                                 Image(systemName: "lightbulb.fill")
-                                    .foregroundStyle(Color(hex: "F59E0B"))
+                                    .foregroundStyle(themeAccent)
                             }
                             Spacer()
                             Text("功能说明书")
@@ -119,30 +123,44 @@ struct SettingsTabView: View {
                     .pickerStyle(.segmented)
 
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("主题强调色")
-                            .font(.subheadline)
-                            .foregroundStyle(Color.secondary)
+                        HStack {
+                            Text("主题色彩")
+                                .font(.subheadline)
+                                .foregroundStyle(Color.secondary)
+                            Spacer()
+                            Text("按钮 · 总览卡 · 页面底色联动")
+                                .font(.caption2)
+                                .foregroundStyle(Color.secondary)
+                        }
 
                         HStack(spacing: 0) {
                             ForEach(ThemeColorOption.allCases) { option in
                                 let isSelected = themeColorRaw == option.rawValue
                                 Button {
-                                    themeColorRaw = option.rawValue
+                                    withAnimation(.easeInOut(duration: 0.22)) {
+                                        themeColorRaw = option.rawValue
+                                    }
                                 } label: {
                                     VStack(spacing: 5) {
                                         ZStack {
+                                            if isSelected {
+                                                Circle()
+                                                    .strokeBorder(option.buttonColor, lineWidth: 2)
+                                                    .frame(width: 38, height: 38)
+                                            }
                                             Circle()
                                                 .fill(Color(hex: option.swatchHex))
-                                                .frame(width: 32, height: 32)
+                                                .frame(width: 30, height: 30)
                                             if isSelected {
                                                 Image(systemName: "checkmark")
                                                     .font(.caption.weight(.bold))
                                                     .foregroundStyle(Color.white)
                                             }
                                         }
+                                        .frame(width: 38, height: 38)
                                         Text(option.title)
-                                            .font(.caption2)
-                                            .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                                            .font(.caption2.weight(isSelected ? .semibold : .regular))
+                                            .foregroundStyle(isSelected ? option.color : Color.secondary)
                                     }
                                     .frame(maxWidth: .infinity)
                                 }
@@ -158,11 +176,14 @@ struct SettingsTabView: View {
                     HStack {
                         Text("应用版本")
                         Spacer()
-                        Text("轻记账 v1.4.0")
+                        Text("轻记账 v1.4.1")
                             .foregroundStyle(Color.secondary)
                     }
                 }
             }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(currentTheme.pageBackground)
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showBudgetSheet) {
@@ -178,8 +199,13 @@ struct SettingsTabView: View {
 
 struct DataBackupView: View {
     @EnvironmentObject private var store: LedgerStore
+    @AppStorage("themeColor") private var themeColorRaw: String = ThemeColorOption.blue.rawValue
     @AppStorage("backupReminderDays") private var backupReminderDays: Int = BackupReminderInterval.biweekly.rawValue
     @AppStorage("autoSyncToCloudFolder") private var autoSyncToCloudFolder: Bool = false
+
+    private var currentTheme: ThemeColorOption {
+        ThemeColorOption(rawValue: themeColorRaw) ?? .blue
+    }
 
     enum ImporterMode {
         case syncFolder
@@ -404,6 +430,9 @@ struct DataBackupView: View {
                 .disabled(store.transactions.isEmpty)
             }
         }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(currentTheme.pageBackground)
         .navigationTitle("数据与备份")
         .navigationBarTitleDisplayMode(.inline)
         .fileExporter(
@@ -696,8 +725,13 @@ struct BillImportPreviewSheet: View {
 
 struct RecurringRulesView: View {
     @EnvironmentObject private var store: LedgerStore
+    @AppStorage("themeColor") private var themeColorRaw: String = ThemeColorOption.blue.rawValue
     @State private var showAddSheet = false
     @State private var toastMessage: String?
+
+    private var currentTheme: ThemeColorOption {
+        ThemeColorOption(rawValue: themeColorRaw) ?? .blue
+    }
 
     var body: some View {
         List {
@@ -772,6 +806,9 @@ struct RecurringRulesView: View {
                 }
             }
         }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(currentTheme.pageBackground)
         .navigationTitle("周期固定账单")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -916,8 +953,12 @@ struct AddRecurringRuleSheet: View {
 struct ShortcutsGuideView: View {
     @AppStorage("themeColor") private var themeColorRaw: String = ThemeColorOption.blue.rawValue
 
+    private var currentTheme: ThemeColorOption {
+        ThemeColorOption(rawValue: themeColorRaw) ?? .blue
+    }
+
     private var themeAccent: Color {
-        (ThemeColorOption(rawValue: themeColorRaw) ?? .blue).color
+        currentTheme.color
     }
 
     var body: some View {
@@ -944,6 +985,9 @@ struct ShortcutsGuideView: View {
                 stepRow(number: "1", title: "添加「轻记账 → 快捷记一笔」", detail: "把金额设为「每次运行时询问」，可不切出当前页面直接在顶部弹窗后台入账。")
             }
         }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(currentTheme.pageBackground)
         .navigationTitle("快捷指令自动化")
         .navigationBarTitleDisplayMode(.inline)
     }

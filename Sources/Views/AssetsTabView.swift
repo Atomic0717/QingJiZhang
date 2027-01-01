@@ -13,8 +13,12 @@ struct AssetsTabView: View {
     @State private var quickAddAccount: AssetAccount?
     @State private var accountToDelete: AssetAccount?
 
+    private var currentTheme: ThemeColorOption {
+        ThemeColorOption(rawValue: themeColorRaw) ?? .blue
+    }
+
     private var themeAccent: Color {
-        (ThemeColorOption(rawValue: themeColorRaw) ?? .blue).color
+        currentTheme.color
     }
 
     var body: some View {
@@ -143,6 +147,8 @@ struct AssetsTabView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(currentTheme.pageBackground)
             .navigationTitle("资产")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -246,39 +252,40 @@ struct AssetsTabView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("净资产")
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(Color.secondary)
+                    .foregroundStyle(Color.white.opacity(0.8))
                 Text(Formatters.maskedCurrency(store.netWorth, isHidden: privacyMode))
                     .font(.system(size: 32, weight: .bold, design: .rounded))
                     .monospacedDigit()
-                    .foregroundStyle(store.netWorth >= 0 ? Color.primary : Color.red)
+                    .foregroundStyle(store.netWorth >= 0 ? Color.white : Color(hex: "FDE68A"))
             }
 
             HStack(spacing: 28) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("总资产")
                         .font(.caption)
-                        .foregroundStyle(Color.secondary)
+                        .foregroundStyle(Color.white.opacity(0.75))
                     Text(Formatters.maskedCurrency(store.totalPositiveAssets, isHidden: privacyMode))
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
-                        .foregroundStyle(Color.green)
+                        .foregroundStyle(Color.white)
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("总负债")
                         .font(.caption)
-                        .foregroundStyle(Color.secondary)
+                        .foregroundStyle(Color.white.opacity(0.75))
                     Text(Formatters.maskedCurrency(store.totalLiabilities, isHidden: privacyMode))
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
-                        .foregroundStyle(store.totalLiabilities > 0 ? Color.red : Color.secondary)
+                        .foregroundStyle(store.totalLiabilities > 0 ? Color(hex: "FDE68A") : Color.white.opacity(0.72))
                 }
 
                 Spacer()
             }
         }
         .padding(18)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(currentTheme.heroGradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .shadow(color: currentTheme.shadowColor, radius: 10, x: 0, y: 4)
     }
 
     private func accountRow(_ acc: AssetAccount) -> some View {
@@ -334,6 +341,7 @@ struct AssetsTabView: View {
 struct AccountDetailSheet: View {
     @EnvironmentObject private var store: LedgerStore
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("themeColor") private var themeColorRaw: String = ThemeColorOption.blue.rawValue
     @AppStorage("privacyMode") private var privacyMode: Bool = false
 
     let accountId: String
@@ -343,6 +351,10 @@ struct AccountDetailSheet: View {
     @State private var showBalanceAlert = false
     @State private var newBalanceText = ""
     @State private var editingTransaction: Transaction?
+
+    private var currentTheme: ThemeColorOption {
+        ThemeColorOption(rawValue: themeColorRaw) ?? .blue
+    }
 
     private var account: AssetAccount? {
         store.account(for: accountId)
@@ -389,7 +401,7 @@ struct AccountDetailSheet: View {
                                         .font(.caption.weight(.semibold))
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, 8)
-                                        .background(acc.color, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                        .background(currentTheme.buttonColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                                         .foregroundStyle(Color.white)
                                 }
                                 .buttonStyle(.plain)
@@ -469,6 +481,8 @@ struct AccountDetailSheet: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(currentTheme.pageBackground)
             .navigationTitle(account?.name ?? "账户详情")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -522,7 +536,7 @@ struct AccountEditorSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("账户信息") {
+                Section {
                     TextField("账户名称（如：招商银行、余额宝、花呗）", text: $name)
 
                     Picker("账户类型", selection: $kind) {
@@ -535,13 +549,17 @@ struct AccountEditorSheet: View {
                         Text(isDebt ? "-¥" : "¥")
                             .font(.headline)
                             .foregroundStyle(isDebt ? Color.red : Color.secondary)
-                        TextField(isDebt ? "当前待还金额" : "当前余额（默认 0）", text: $balanceText)
+                        TextField(isDebt ? "当前欠款金额" : "当前余额（默认 0）", text: $balanceText)
                             .keyboardType(.decimalPad)
                             .monospacedDigit()
                     }
 
-                    Toggle("当前为待还/负债金额", isOn: $isDebt)
+                    Toggle("计为负债（欠款）", isOn: $isDebt)
                     Toggle("计入总净资产", isOn: $includeInTotal)
+                } header: {
+                    Text("账户信息")
+                } footer: {
+                    Text("如信用卡、花呗等未还账单可开启「计为负债（欠款）」，系统将按负数保存并计入总负债。")
                 }
 
                 Section("颜色") {
@@ -640,9 +658,6 @@ struct AccountEditorSheet: View {
             .onChange(of: kind) { newKind in
                 if !isEditing {
                     icon = newKind.defaultIcon
-                    if newKind == .credit {
-                        isDebt = true
-                    }
                 }
             }
         }

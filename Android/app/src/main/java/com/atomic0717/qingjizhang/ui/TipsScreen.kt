@@ -14,7 +14,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -141,7 +140,8 @@ private val androidTipTopics = listOf(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TipsGuideDialog(onDismiss: () -> Unit) {
-    val accent = MaterialTheme.colorScheme.primary
+    val qingTheme = LocalQingTheme.current
+    val accent = qingTheme.accent
     var selectedTopic by remember { mutableStateOf<AndroidTipTopic?>(null) }
 
     Dialog(
@@ -204,11 +204,7 @@ fun TipsGuideDialog(onDismiss: () -> Unit) {
                                         modifier = Modifier
                                             .size(48.dp)
                                             .clip(RoundedCornerShape(14.dp))
-                                            .background(
-                                                Brush.linearGradient(
-                                                    listOf(Color(0xFFF59E0B), Color(0xFFEA580C))
-                                                )
-                                            ),
+                                            .background(qingTheme.heroGradient),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(

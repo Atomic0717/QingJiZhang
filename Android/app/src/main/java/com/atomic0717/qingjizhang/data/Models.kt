@@ -64,16 +64,30 @@ enum class ThemeColorOption(
     val raw: String,
     val title: String,
     val lightHex: String,
-    val darkHex: String
+    val darkHex: String,
+    val buttonDarkHex: String,
+    val heroLightStartHex: String,
+    val heroLightEndHex: String,
+    val heroDarkStartHex: String,
+    val heroDarkEndHex: String,
+    val pageLightBgHex: String,
+    val pageDarkBgHex: String
 ) {
-    BLUE("blue", "经典蓝", "2563EB", "60A5FA"),
-    TEAL("teal", "松石绿", "0D9488", "2DD4BF"),
-    GREEN("green", "森林绿", "16A34A", "4ADE80"),
-    AMBER("amber", "暖琥珀", "D97706", "FBBF24"),
-    ROSE("rose", "珊瑚红", "E11D48", "FB7185"),
-    SLATE("slate", "极简墨", "334155", "94A3B8");
+    BLUE("blue", "经典蓝", "2563EB", "60A5FA", "2563EB", "2563EB", "1E40AF", "1D4ED8", "172554", "EEF3FC", "090D16"),
+    TEAL("teal", "松石绿", "0D9488", "2DD4BF", "0F766E", "0D9488", "115E59", "0F766E", "042F2E", "ECF7F6", "071212"),
+    GREEN("green", "森林绿", "16A34A", "4ADE80", "15803D", "16A34A", "166534", "15803D", "052E16", "EDF7F0", "08120B"),
+    AMBER("amber", "暖琥珀", "D97706", "FBBF24", "B45309", "D97706", "B45309", "B45309", "78350F", "FAF4EB", "130E08"),
+    ROSE("rose", "珊瑚红", "E11D48", "FB7185", "BE123C", "E11D48", "9F1239", "BE123C", "4C0519", "FBF0F2", "14090D"),
+    SLATE("slate", "极简墨", "334155", "94A3B8", "475569", "334155", "1E293B", "334155", "0F172A", "EFF1F5", "0B0D11");
 
     fun color(dark: Boolean): Color = parseHexColor(if (dark) darkHex else lightHex)
+    fun buttonColor(dark: Boolean): Color = parseHexColor(if (dark) buttonDarkHex else lightHex)
+    fun heroColors(dark: Boolean): List<Color> = if (dark) {
+        listOf(parseHexColor(heroDarkStartHex), parseHexColor(heroDarkEndHex))
+    } else {
+        listOf(parseHexColor(heroLightStartHex), parseHexColor(heroLightEndHex))
+    }
+    fun pageBackground(dark: Boolean): Color = parseHexColor(if (dark) pageDarkBgHex else pageLightBgHex)
     val swatchColor: Color get() = parseHexColor(lightHex)
 
     companion object {

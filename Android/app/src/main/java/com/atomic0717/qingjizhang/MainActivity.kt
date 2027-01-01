@@ -155,10 +155,16 @@ private fun QingJiZhangRoot(repo: LedgerRepository) {
                         Triple(2, "统计", Icons.Rounded.PieChart),
                         Triple(3, "设置", Icons.Rounded.Settings)
                     )
+                    val navAccent = LocalQingTheme.current.accent
                     tabs.forEach { (index, label, icon) ->
                         NavigationBarItem(
                             selected = currentTab == index,
                             onClick = { currentTab = index },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = navAccent,
+                                selectedTextColor = navAccent,
+                                indicatorColor = navAccent.copy(alpha = 0.14f)
+                            ),
                             icon = {
                                 if (index == 3 && needsBackup) {
                                     BadgedBox(badge = { Badge() }) {

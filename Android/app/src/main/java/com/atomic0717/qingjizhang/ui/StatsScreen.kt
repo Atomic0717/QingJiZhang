@@ -317,6 +317,8 @@ private fun ChartsBody(
     }
 
     val top5 = remember(scoped) { scoped.filter { it.netAmount > 0.0 }.sortedByDescending { it.netAmount }.take(5) }
+    val qingTheme = LocalQingTheme.current
+    val showYearlyHero = isYearScope && allPeriodTx.isNotEmpty()
 
     LazyColumn(
         modifier = modifier,
@@ -379,80 +381,135 @@ private fun ChartsBody(
             }
         }
 
-        // Yearly Balance Summary Card (when in Year mode)
-        if (isYearScope && allPeriodTx.isNotEmpty()) {
+        // Yearly Balance Summary Hero Card (when in Year mode with data)
+        if (showYearlyHero) {
             item {
                 val netBalance = periodIncome - periodExpense
                 val savingsRate = if (periodIncome > 0 && netBalance > 0) (netBalance / periodIncome * 100.0) else null
-                Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(qingTheme.heroGradient)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("${selectedMonth.year}年收支总览", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text("${selectedMonth.year}年收支总览", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                             if (savingsRate != null) {
                                 Text(
                                     text = String.format(Locale.US, "结余率 %.1f%%", savingsRate),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = PositiveGreen,
+                                    color = Color.White,
                                     modifier = Modifier
                                         .clip(CircleShape)
-                                        .background(PositiveGreen.copy(alpha = 0.14f))
+                                        .background(Color.White.copy(alpha = 0.22f))
                                         .padding(horizontal = 8.dp, vertical = 2.dp)
                                 )
                             }
                         }
                         Row(modifier = Modifier.fillMaxWidth()) {
-                            MetricCol("全年支出", Formatters.currency(periodExpense), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
-                            MetricCol("全年收入", Formatters.currency(periodIncome), PositiveGreen, Modifier.weight(1f))
-                            MetricCol("全年结余", Formatters.currency(netBalance), if (netBalance >= 0) accent else DangerRed, Modifier.weight(1f))
+                            HeroMetricCol("全年支出", Formatters.currency(periodExpense), Color.White, Modifier.weight(1f))
+                            HeroMetricCol("全年收入", Formatters.currency(periodIncome), Color.White, Modifier.weight(1f))
+                            HeroMetricCol("全年结余", Formatters.currency(netBalance), if (netBalance >= 0) Color.White else HeroWarmHighlight, Modifier.weight(1f))
                         }
                     }
                 }
             }
         }
 
-        // Overview + MoM/YoY Comparison
+        // Overview + MoM/YoY Comparison (Hero Card when Yearly card is not shown)
         item {
-            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        MetricCol("总${selectedType.title}", Formatters.currency(total), if (selectedType == TransactionType.INCOME) PositiveGreen else MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
-                        MetricCol("记账笔数", "${scoped.size} 笔", MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
-                        MetricCol(if (isYearScope) "月均" else "日均", Formatters.currency(avg), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
-                    }
-                    if (total > 0 || prevTotal > 0) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        val prevName = if (isYearScope) "去年" else "上月"
-                        if (prevTotal <= 0) {
-                            Text("${prevName}暂无${selectedType.title}记录可供对比", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        } else {
-                            val diff = total - prevTotal
-                            val pct = abs(diff) / prevTotal * 100.0
-                            val up = diff > 0.005
-                            val down = diff < -0.005
-                            val verb = if (selectedType == TransactionType.EXPENSE) (if (up) "多花" else "少花") else (if (up) "多收" else "少收")
-                            val badgeColor = when {
-                                !up && !down -> MaterialTheme.colorScheme.onSurfaceVariant
-                                selectedType == TransactionType.EXPENSE -> if (down) PositiveGreen else DangerRed
-                                else -> if (up) PositiveGreen else WarnOrange
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    text = if (up || down) "较$prevName$verb ${Formatters.currency(abs(diff))}" else "与${prevName}持平",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                if (up || down) {
+            if (!showYearlyHero) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(qingTheme.heroGradient)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            HeroMetricCol("总${selectedType.title}", Formatters.currency(total), Color.White, Modifier.weight(1f))
+                            HeroMetricCol("记账笔数", "${scoped.size} 笔", Color.White, Modifier.weight(1f))
+                            HeroMetricCol(if (isYearScope) "月均" else "日均", Formatters.currency(avg), Color.White, Modifier.weight(1f))
+                        }
+                        if (total > 0 || prevTotal > 0) {
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.22f))
+                            val prevName = if (isYearScope) "去年" else "上月"
+                            if (prevTotal <= 0) {
+                                Text("${prevName}暂无${selectedType.title}记录可供对比", fontSize = 12.sp, color = Color.White.copy(alpha = 0.80f))
+                            } else {
+                                val diff = total - prevTotal
+                                val pct = abs(diff) / prevTotal * 100.0
+                                val up = diff > 0.005
+                                val down = diff < -0.005
+                                val verb = if (selectedType == TransactionType.EXPENSE) (if (up) "多花" else "少花") else (if (up) "多收" else "少收")
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
-                                        text = String.format(Locale.US, "%s%.1f%%", if (up) "+" else "-", pct),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = badgeColor,
-                                        modifier = Modifier
-                                            .clip(CircleShape)
-                                            .background(badgeColor.copy(alpha = 0.14f))
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        text = if (up || down) "较$prevName$verb ${Formatters.currency(abs(diff))}" else "与${prevName}持平",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color.White
                                     )
+                                    if (up || down) {
+                                        Text(
+                                            text = String.format(Locale.US, "%s%.1f%%", if (up) "+" else "-", pct),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color.White,
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(Color.White.copy(alpha = 0.22f))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            MetricCol("总${selectedType.title}", Formatters.currency(total), if (selectedType == TransactionType.INCOME) PositiveGreen else MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+                            MetricCol("记账笔数", "${scoped.size} 笔", MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+                            MetricCol(if (isYearScope) "月均" else "日均", Formatters.currency(avg), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+                        }
+                        if (total > 0 || prevTotal > 0) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            val prevName = if (isYearScope) "去年" else "上月"
+                            if (prevTotal <= 0) {
+                                Text("${prevName}暂无${selectedType.title}记录可供对比", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                val diff = total - prevTotal
+                                val pct = abs(diff) / prevTotal * 100.0
+                                val up = diff > 0.005
+                                val down = diff < -0.005
+                                val verb = if (selectedType == TransactionType.EXPENSE) (if (up) "多花" else "少花") else (if (up) "多收" else "少收")
+                                val badgeColor = when {
+                                    !up && !down -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    selectedType == TransactionType.EXPENSE -> if (down) PositiveGreen else DangerRed
+                                    else -> if (up) PositiveGreen else WarnOrange
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = if (up || down) "较$prevName$verb ${Formatters.currency(abs(diff))}" else "与${prevName}持平",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    if (up || down) {
+                                        Text(
+                                            text = String.format(Locale.US, "%s%.1f%%", if (up) "+" else "-", pct),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = badgeColor,
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(badgeColor.copy(alpha = 0.14f))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -924,6 +981,15 @@ private data class QuadSummary(val cat: Category, val amount: Double, val count:
 private fun MetricCol(title: String, value: String, color: Color, modifier: Modifier) {
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(title, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(3.dp))
+        Text(value, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1)
+    }
+}
+
+@Composable
+private fun HeroMetricCol(title: String, value: String, color: Color, modifier: Modifier) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(title, fontSize = 11.sp, color = Color.White.copy(alpha = 0.78f))
         Spacer(Modifier.height(3.dp))
         Text(value, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1)
     }

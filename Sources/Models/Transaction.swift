@@ -575,27 +575,74 @@ enum ThemeColorOption: String, CaseIterable, Identifiable {
         }
     }
 
-    var color: Color {
-        let lightHex: String
-        let darkHex: String
-        switch self {
-        case .blue:
-            lightHex = "2563EB"; darkHex = "60A5FA"
-        case .teal:
-            lightHex = "0D9488"; darkHex = "2DD4BF"
-        case .green:
-            lightHex = "16A34A"; darkHex = "4ADE80"
-        case .amber:
-            lightHex = "D97706"; darkHex = "FBBF24"
-        case .rose:
-            lightHex = "E11D48"; darkHex = "FB7185"
-        case .slate:
-            lightHex = "334155"; darkHex = "94A3B8"
-        }
-        return Color(uiColor: UIColor { trait in
+    private static func adaptiveColor(lightHex: String, darkHex: String) -> Color {
+        Color(uiColor: UIColor { trait in
             let hex = trait.userInterfaceStyle == .dark ? darkHex : lightHex
             return UIColor(Color(hex: hex))
         })
+    }
+
+    var color: Color {
+        switch self {
+        case .blue:  return Self.adaptiveColor(lightHex: "2563EB", darkHex: "60A5FA")
+        case .teal:  return Self.adaptiveColor(lightHex: "0D9488", darkHex: "2DD4BF")
+        case .green: return Self.adaptiveColor(lightHex: "16A34A", darkHex: "4ADE80")
+        case .amber: return Self.adaptiveColor(lightHex: "D97706", darkHex: "FBBF24")
+        case .rose:  return Self.adaptiveColor(lightHex: "E11D48", darkHex: "FB7185")
+        case .slate: return Self.adaptiveColor(lightHex: "334155", darkHex: "94A3B8")
+        }
+    }
+
+    var buttonColor: Color {
+        switch self {
+        case .blue:  return Self.adaptiveColor(lightHex: "2563EB", darkHex: "2563EB")
+        case .teal:  return Self.adaptiveColor(lightHex: "0D9488", darkHex: "0F766E")
+        case .green: return Self.adaptiveColor(lightHex: "16A34A", darkHex: "15803D")
+        case .amber: return Self.adaptiveColor(lightHex: "D97706", darkHex: "B45309")
+        case .rose:  return Self.adaptiveColor(lightHex: "E11D48", darkHex: "BE123C")
+        case .slate: return Self.adaptiveColor(lightHex: "334155", darkHex: "475569")
+        }
+    }
+
+    var heroGradient: LinearGradient {
+        let start: Color
+        let end: Color
+        switch self {
+        case .blue:
+            start = Self.adaptiveColor(lightHex: "2563EB", darkHex: "1D4ED8")
+            end = Self.adaptiveColor(lightHex: "1E40AF", darkHex: "172554")
+        case .teal:
+            start = Self.adaptiveColor(lightHex: "0D9488", darkHex: "0F766E")
+            end = Self.adaptiveColor(lightHex: "115E59", darkHex: "042F2E")
+        case .green:
+            start = Self.adaptiveColor(lightHex: "16A34A", darkHex: "15803D")
+            end = Self.adaptiveColor(lightHex: "166534", darkHex: "052E16")
+        case .amber:
+            start = Self.adaptiveColor(lightHex: "D97706", darkHex: "B45309")
+            end = Self.adaptiveColor(lightHex: "B45309", darkHex: "78350F")
+        case .rose:
+            start = Self.adaptiveColor(lightHex: "E11D48", darkHex: "BE123C")
+            end = Self.adaptiveColor(lightHex: "9F1239", darkHex: "4C0519")
+        case .slate:
+            start = Self.adaptiveColor(lightHex: "334155", darkHex: "334155")
+            end = Self.adaptiveColor(lightHex: "1E293B", darkHex: "0F172A")
+        }
+        return LinearGradient(colors: [start, end], startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    var pageBackground: Color {
+        switch self {
+        case .blue:  return Self.adaptiveColor(lightHex: "EEF3FC", darkHex: "090D16")
+        case .teal:  return Self.adaptiveColor(lightHex: "ECF7F6", darkHex: "071212")
+        case .green: return Self.adaptiveColor(lightHex: "EDF7F0", darkHex: "08120B")
+        case .amber: return Self.adaptiveColor(lightHex: "FAF4EB", darkHex: "130E08")
+        case .rose:  return Self.adaptiveColor(lightHex: "FBF0F2", darkHex: "14090D")
+        case .slate: return Self.adaptiveColor(lightHex: "EFF1F5", darkHex: "0B0D11")
+        }
+    }
+
+    var shadowColor: Color {
+        buttonColor.opacity(0.32)
     }
 
     var swatchHex: String {

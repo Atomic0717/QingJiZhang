@@ -49,8 +49,12 @@ struct CategoriesTabView: View {
     @State private var inspectingCategory: Category?
     @State private var quickAddCategory: Category?
 
+    private var currentTheme: ThemeColorOption {
+        ThemeColorOption(rawValue: themeColorRaw) ?? .blue
+    }
+
     private var themeAccent: Color {
-        (ThemeColorOption(rawValue: themeColorRaw) ?? .blue).color
+        currentTheme.color
     }
 
     private var scopedTransactions: [Transaction] {
@@ -252,6 +256,8 @@ struct CategoriesTabView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(currentTheme.pageBackground)
         .environment(\.editMode, .constant(isReordering ? .active : .inactive))
         .onAppear {
             canReorder = (sortMode == .customOrder)

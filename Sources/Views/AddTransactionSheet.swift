@@ -61,8 +61,12 @@ struct AddTransactionSheet: View {
         self.initialAccountId = initialAccountId
     }
 
+    private var currentTheme: ThemeColorOption {
+        ThemeColorOption(rawValue: themeColorRaw) ?? .blue
+    }
+
     private var themeAccent: Color {
-        (ThemeColorOption(rawValue: themeColorRaw) ?? .blue).color
+        currentTheme.color
     }
 
     private var liveEditingTransaction: Transaction? {
@@ -182,7 +186,7 @@ struct AddTransactionSheet: View {
                     .padding(.horizontal, 10)
                     .padding(.top, 8)
                     .padding(.bottom, 10)
-                    .background(Color(.systemGroupedBackground))
+                    .background(currentTheme.pageBackground)
             }
             .background(Color(.systemBackground))
             .navigationBarTitleDisplayMode(.inline)
@@ -526,10 +530,10 @@ struct AddTransactionSheet: View {
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .background(
-                                isActive ? themeAccent.opacity(0.16) : Color(.tertiarySystemFill),
+                                isActive ? currentTheme.buttonColor : Color(.tertiarySystemFill),
                                 in: Capsule()
                             )
-                            .foregroundStyle(isActive ? themeAccent : Color.primary)
+                            .foregroundStyle(isActive ? Color.white : Color.primary)
                     }
                     .buttonStyle(.plain)
                 }
@@ -556,8 +560,8 @@ struct AddTransactionSheet: View {
                         }
                         .padding(.horizontal, 9)
                         .padding(.vertical, 4)
-                        .background(themeAccent.opacity(0.16), in: Capsule())
-                        .foregroundStyle(themeAccent)
+                        .background(currentTheme.buttonColor, in: Capsule())
+                        .foregroundStyle(Color.white)
                     }
 
                     ForEach(suggestedTags, id: \.self) { sug in
@@ -711,10 +715,10 @@ struct AddTransactionSheet: View {
                     .padding(.horizontal, 9)
                     .padding(.vertical, 6)
                     .background(
-                        (!tags.isEmpty || showTagRow) ? themeAccent.opacity(0.14) : Color(.tertiarySystemFill),
+                        (!tags.isEmpty || showTagRow) ? currentTheme.buttonColor : Color(.tertiarySystemFill),
                         in: Capsule()
                     )
-                    .foregroundStyle((!tags.isEmpty || showTagRow) ? themeAccent : Color.secondary)
+                    .foregroundStyle((!tags.isEmpty || showTagRow) ? Color.white : Color.secondary)
                 }
                 .buttonStyle(.plain)
 
@@ -728,10 +732,10 @@ struct AddTransactionSheet: View {
                     .padding(.horizontal, 9)
                     .padding(.vertical, 6)
                     .background(
-                        previewReceiptImage != nil ? themeAccent.opacity(0.14) : Color(.tertiarySystemFill),
+                        previewReceiptImage != nil ? currentTheme.buttonColor : Color(.tertiarySystemFill),
                         in: Capsule()
                     )
-                    .foregroundStyle(previewReceiptImage != nil ? themeAccent : Color.secondary)
+                    .foregroundStyle(previewReceiptImage != nil ? Color.white : Color.secondary)
                 }
 
                 Spacer()
@@ -908,7 +912,7 @@ struct AddTransactionSheet: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 48)
                 .background(
-                    (hasPendingOperator || canSave) ? themeAccent : themeAccent.opacity(0.4),
+                    (hasPendingOperator || canSave) ? currentTheme.buttonColor : currentTheme.buttonColor.opacity(0.4),
                     in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                 )
                 .foregroundStyle(Color.white)

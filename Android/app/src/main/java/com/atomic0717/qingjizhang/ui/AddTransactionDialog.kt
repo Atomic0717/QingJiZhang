@@ -588,10 +588,11 @@ fun AddTransactionDialog(
                             }
 
                             val tagActive = showTagBar || tags.isNotEmpty()
+                            val btnColor = LocalQingTheme.current.buttonColor
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(if (tagActive) accent.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant)
+                                    .background(if (tagActive) btnColor else MaterialTheme.colorScheme.surfaceVariant)
                                     .clickable { showTagBar = !showTagBar }
                                     .padding(horizontal = 10.dp, vertical = 6.dp)
                             ) {
@@ -599,7 +600,7 @@ fun AddTransactionDialog(
                                     text = if (tags.isEmpty()) "#标签" else "#标签(${tags.size})",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = if (tagActive) accent else MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (tagActive) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
 
@@ -607,7 +608,7 @@ fun AddTransactionDialog(
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(if (hasImg) accent.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant)
+                                    .background(if (hasImg) btnColor else MaterialTheme.colorScheme.surfaceVariant)
                                     .clickable { receiptPicker.launch("image/*") }
                                     .padding(horizontal = 10.dp, vertical = 6.dp)
                             ) {
@@ -615,7 +616,7 @@ fun AddTransactionDialog(
                                     text = if (hasImg) "已附小票" else "小票图",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = if (hasImg) accent else MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (hasImg) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -653,8 +654,9 @@ fun AddTransactionDialog(
                                 r.forEach { key ->
                                     val isSave = key == "SAVE"
                                     val isAction = key in listOf("BS", "+", "-", "C")
+                                    val saveBg = LocalQingTheme.current.buttonColor
                                     val bg = when {
-                                        isSave -> if (pendingOp || canSave) accent else accent.copy(alpha = 0.4f)
+                                        isSave -> if (pendingOp || canSave) saveBg else saveBg.copy(alpha = 0.4f)
                                         isAction -> MaterialTheme.colorScheme.surfaceVariant
                                         else -> MaterialTheme.colorScheme.surface
                                     }

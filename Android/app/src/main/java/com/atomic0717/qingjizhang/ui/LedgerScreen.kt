@@ -58,7 +58,8 @@ fun LedgerScreen(
     var refundTargetTx by remember { mutableStateOf<Transaction?>(null) }
     var viewingReceiptBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
-    val accent = MaterialTheme.colorScheme.primary
+    val qingTheme = LocalQingTheme.current
+    val accent = qingTheme.accent
     val privacy = repo.privacyMode
     val isCurrentMonth = selectedMonth == YearMonth.now()
 
@@ -168,7 +169,7 @@ fun LedgerScreen(
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { onOpenAdd(if (isCalendarMode) selectedDay else null) },
-                containerColor = accent,
+                containerColor = qingTheme.buttonColor,
                 contentColor = Color.White,
                 shape = CircleShape
             ) {
@@ -230,23 +231,26 @@ fun LedgerScreen(
                 }
             }
 
-            // Summary Card
+            // Summary Hero Card (Style A Gradient)
             item {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surface
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(qingTheme.heroGradient)
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         Column {
-                            Text("本月支出", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("本月支出", fontSize = 12.sp, color = Color.White.copy(alpha = 0.80f))
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 text = Formatters.maskedCurrency(monthExpense, privacy),
                                 fontSize = 30.sp,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
                             )
                         }
                         Row(
@@ -255,21 +259,21 @@ fun LedgerScreen(
                         ) {
                             Row(horizontalArrangement = Arrangement.spacedBy(24.dp), modifier = Modifier.weight(1f)) {
                                 Column {
-                                    Text("本月收入", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("本月收入", fontSize = 12.sp, color = Color.White.copy(alpha = 0.75f))
                                     Text(
                                         text = Formatters.maskedCurrency(monthIncome, privacy),
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = PositiveGreen
+                                        color = Color.White
                                     )
                                 }
                                 Column {
-                                    Text("本月结余", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("本月结余", fontSize = 12.sp, color = Color.White.copy(alpha = 0.75f))
                                     Text(
                                         text = Formatters.maskedCurrency(monthBalance, privacy),
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (monthBalance >= 0) MaterialTheme.colorScheme.onSurface else DangerRed
+                                        color = if (monthBalance >= 0) Color.White else HeroWarmHighlight
                                     )
                                 }
                             }
@@ -278,7 +282,7 @@ fun LedgerScreen(
                                 Row(
                                     modifier = Modifier
                                         .clip(CircleShape)
-                                        .background(if (active) accent.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant)
+                                        .background(Color.White.copy(alpha = if (active) 0.30f else 0.18f))
                                         .clickable { showFilterPanel = !showFilterPanel }
                                         .padding(horizontal = 10.dp, vertical = 5.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -287,29 +291,29 @@ fun LedgerScreen(
                                     Icon(
                                         Icons.Rounded.FilterList,
                                         contentDescription = "筛选",
-                                        tint = if (active) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        tint = Color.White,
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
                                         if (hasActiveFilter) "筛选中" else "筛选",
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = if (active) accent else MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = Color.White
                                     )
                                 }
                             }
                         }
 
                         if (repo.monthlyBudget > 0) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.22f))
                             val ratio = (monthExpense / repo.monthlyBudget).toFloat()
                             val clamped = ratio.coerceIn(0f, 1f)
                             val isOver = ratio > 1f
                             val isWarn = ratio >= 0.8f && !isOver
                             val barColor = when {
-                                isOver -> DangerRed
-                                isWarn -> WarnOrange
-                                else -> accent
+                                isOver -> HeroOverBudgetTint
+                                isWarn -> HeroWarmHighlight
+                                else -> Color.White
                             }
                             val rem = repo.monthlyBudget - monthExpense
 
@@ -322,25 +326,29 @@ fun LedgerScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("月度预算 ${Formatters.maskedCurrency(repo.monthlyBudget, privacy)}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        "月度预算 ${Formatters.maskedCurrency(repo.monthlyBudget, privacy)}",
+                                        fontSize = 12.sp,
+                                        color = Color.White.copy(alpha = 0.82f)
+                                    )
                                     Text(
                                         text = if (isOver) "超支 ${Formatters.maskedCurrency(abs(rem), privacy)}" else "剩余 ${Formatters.maskedCurrency(rem, privacy)}",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (isOver) DangerRed else MaterialTheme.colorScheme.onSurface
+                                        color = if (isOver) HeroOverBudgetTint else Color.White
                                     )
                                 }
                                 LinearProgressIndicator(
                                     progress = { clamped },
                                     modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
                                     color = barColor,
-                                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                                    trackColor = Color.White.copy(alpha = 0.24f)
                                 )
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("已使用 ${(ratio * 100).toInt()}%", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("已使用 ${(ratio * 100).toInt()}%", fontSize = 11.sp, color = Color.White.copy(alpha = 0.78f))
                                     val daily = repo.remainingDailyBudget(selectedMonth, monthExpense)
                                     if (daily != null && !isOver) {
-                                        Text("日均可用 ${Formatters.maskedCurrency(daily, privacy)}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("日均可用 ${Formatters.maskedCurrency(daily, privacy)}", fontSize = 11.sp, color = Color.White.copy(alpha = 0.78f))
                                     }
                                 }
                             }

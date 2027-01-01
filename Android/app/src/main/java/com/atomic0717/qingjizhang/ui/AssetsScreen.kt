@@ -31,7 +31,8 @@ fun AssetsScreen(
     onQuickAddForAccount: (AssetAccount) -> Unit,
     onEditTransaction: (Transaction) -> Unit
 ) {
-    val accent = MaterialTheme.colorScheme.primary
+    val qingTheme = LocalQingTheme.current
+    val accent = qingTheme.accent
     val privacy = repo.privacyMode
 
     var showAddAccount by remember { mutableStateOf(false) }
@@ -78,9 +79,14 @@ fun AssetsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(bottom = 24.dp)
         ) {
-            // Net Worth Card
+            // Net Worth Hero Card (Style A Gradient)
             item {
-                Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(qingTheme.heroGradient)
+                ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -88,32 +94,32 @@ fun AssetsScreen(
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         Column {
-                            Text("净资产", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("净资产", fontSize = 12.sp, color = Color.White.copy(alpha = 0.80f))
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 text = Formatters.maskedCurrency(repo.netWorth, privacy),
                                 fontSize = 30.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (repo.netWorth >= 0) MaterialTheme.colorScheme.onSurface else DangerRed
+                                color = if (repo.netWorth >= 0) Color.White else HeroWarmHighlight
                             )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                             Column {
-                                Text("总资产", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("总资产", fontSize = 12.sp, color = Color.White.copy(alpha = 0.75f))
                                 Text(
                                     text = Formatters.maskedCurrency(repo.totalPositiveAssets, privacy),
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = PositiveGreen
+                                    color = Color.White
                                 )
                             }
                             Column {
-                                Text("总负债", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("总负债", fontSize = 12.sp, color = Color.White.copy(alpha = 0.75f))
                                 Text(
                                     text = Formatters.maskedCurrency(repo.totalLiabilities, privacy),
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (repo.totalLiabilities > 0) DangerRed else MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (repo.totalLiabilities > 0) HeroWarmHighlight else Color.White.copy(alpha = 0.72f)
                                 )
                             }
                         }
@@ -432,6 +438,7 @@ private fun AccountEditorDialog(
     }
     var isDebt by remember { mutableStateOf((editing?.balance ?: 0.0) < 0) }
     var includeInTotal by remember { mutableStateOf(editing?.includeInTotal ?: true) }
+    val btnColor = LocalQingTheme.current.buttonColor
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -456,12 +463,11 @@ private fun AccountEditorDialog(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
+                                .background(if (sel) btnColor else MaterialTheme.colorScheme.surfaceVariant)
                                 .clickable {
                                     kind = item
                                     if (editing == null) {
                                         icon = item.defaultIcon
-                                        isDebt = (item == AccountKind.CREDIT)
                                     }
                                 }
                                 .padding(vertical = 6.dp),
@@ -475,7 +481,7 @@ private fun AccountEditorDialog(
                 OutlinedTextField(
                     value = balanceText,
                     onValueChange = { balanceText = it },
-                    label = { Text(if (isDebt) "当前待还金额" else "当前余额（默认 0）") },
+                    label = { Text(if (isDebt) "当前欠款金额" else "当前余额（默认 0）") },
                     prefix = { Text(if (isDebt) "-¥" else "¥") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -483,9 +489,14 @@ private fun AccountEditorDialog(
                 )
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                    Text("标记为待还/负债", fontSize = 13.sp)
+                    Text("计为负债（欠款）", fontSize = 13.sp)
                     Switch(checked = isDebt, onCheckedChange = { isDebt = it })
                 }
+                Text(
+                    "如信用卡、花呗等未还账单可开启，系统将按负数保存并计入总负债。",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                     Text("计入总净资产", fontSize = 13.sp)
                     Switch(checked = includeInTotal, onCheckedChange = { includeInTotal = it })

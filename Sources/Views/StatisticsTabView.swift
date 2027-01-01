@@ -43,8 +43,12 @@ struct StatisticsTabView: View {
     @State private var isReorderingCategories: Bool = false
     @State private var canReorderCategories: Bool = false
 
+    private var currentTheme: ThemeColorOption {
+        ThemeColorOption(rawValue: themeColorRaw) ?? .blue
+    }
+
     private var themeAccent: Color {
-        (ThemeColorOption(rawValue: themeColorRaw) ?? .blue).color
+        currentTheme.color
     }
 
     private var allPeriodTransactions: [Transaction] {
@@ -260,12 +264,16 @@ struct StatisticsTabView: View {
         }
     }
 
+    private var showYearlyHero: Bool {
+        scope == .year && !allPeriodTransactions.isEmpty
+    }
+
     private var chartsScrollView: some View {
         ScrollView {
             VStack(spacing: 16) {
                 controlsCard
 
-                if scope == .year && !allPeriodTransactions.isEmpty {
+                if showYearlyHero {
                     yearlyBalanceCard
                 }
 
@@ -294,38 +302,39 @@ struct StatisticsTabView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(currentTheme.pageBackground)
     }
 
     private var yearlyBalanceCard: some View {
         let netBalance = periodTotalIncome - periodTotalExpense
         let savingsRate = periodTotalIncome > 0 ? max(0, (netBalance / periodTotalIncome) * 100) : nil
-        return VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("\(periodTitle)收支总览")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.primary)
+                    .foregroundStyle(Color.white)
                 Spacer()
                 if let rate = savingsRate, netBalance > 0 {
                     Text(String(format: "结余率 %.1f%%", rate))
                         .font(.caption2.weight(.semibold))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background(Color.green.opacity(0.14), in: Capsule())
-                        .foregroundStyle(Color.green)
+                        .background(Color.white.opacity(0.22), in: Capsule())
+                        .foregroundStyle(Color.white)
                 }
             }
 
             HStack(spacing: 0) {
-                statMetric(title: "全年支出", value: Formatters.currency(periodTotalExpense), color: Color.primary)
-                Divider().frame(height: 34)
-                statMetric(title: "全年收入", value: Formatters.currency(periodTotalIncome), color: Color.green)
-                Divider().frame(height: 34)
-                statMetric(title: "全年净结余", value: Formatters.currency(netBalance), color: netBalance >= 0 ? themeAccent : Color.red)
+                heroStatMetric(title: "全年支出", value: Formatters.currency(periodTotalExpense), valueColor: Color.white)
+                Rectangle().fill(Color.white.opacity(0.22)).frame(width: 0.6, height: 34)
+                heroStatMetric(title: "全年收入", value: Formatters.currency(periodTotalIncome), valueColor: Color.white)
+                Rectangle().fill(Color.white.opacity(0.22)).frame(width: 0.6, height: 34)
+                heroStatMetric(title: "全年净结余", value: Formatters.currency(netBalance), valueColor: netBalance >= 0 ? Color.white : Color(hex: "FDE68A"))
             }
         }
-        .padding(14)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(16)
+        .background(currentTheme.heroGradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .shadow(color: currentTheme.shadowColor, radius: 10, x: 0, y: 4)
     }
 
     private var tagSummaryCard: some View {
@@ -445,40 +454,77 @@ struct StatisticsTabView: View {
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
+    @ViewBuilder
     private var overviewCard: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 0) {
-                statMetric(
-                    title: "总\(selectedType.title)",
-                    value: Formatters.currency(totalAmount),
-                    color: selectedType == .expense ? Color.primary : Color.green
-                )
-                Divider().frame(height: 36)
-                statMetric(
-                    title: "记账笔数",
-                    value: "\(scopedTransactions.count) 笔",
-                    color: Color.primary
-                )
-                Divider().frame(height: 36)
-                statMetric(
-                    title: scope == .month ? "日均\(selectedType.title)" : "月均\(selectedType.title)",
-                    value: Formatters.currency(averageAmount),
-                    color: Color.primary
-                )
-            }
+        if !showYearlyHero {
+            VStack(spacing: 12) {
+                HStack(spacing: 0) {
+                    heroStatMetric(
+                        title: "总\(selectedType.title)",
+                        value: Formatters.currency(totalAmount),
+                        valueColor: Color.white
+                    )
+                    Rectangle().fill(Color.white.opacity(0.22)).frame(width: 0.6, height: 36)
+                    heroStatMetric(
+                        title: "记账笔数",
+                        value: "\(scopedTransactions.count) 笔",
+                        valueColor: Color.white
+                    )
+                    Rectangle().fill(Color.white.opacity(0.22)).frame(width: 0.6, height: 36)
+                    heroStatMetric(
+                        title: scope == .month ? "日均\(selectedType.title)" : "月均\(selectedType.title)",
+                        value: Formatters.currency(averageAmount),
+                        valueColor: Color.white
+                    )
+                }
 
-            if totalAmount > 0 || previousPeriodTotal > 0 {
-                Divider().padding(.horizontal, 14)
-                comparisonRow
-                    .padding(.horizontal, 14)
+                if totalAmount > 0 || previousPeriodTotal > 0 {
+                    Rectangle()
+                        .fill(Color.white.opacity(0.22))
+                        .frame(height: 0.6)
+                        .padding(.horizontal, 14)
+                    comparisonRow(onHero: true)
+                        .padding(.horizontal, 14)
+                }
             }
+            .padding(.vertical, 16)
+            .background(currentTheme.heroGradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .shadow(color: currentTheme.shadowColor, radius: 10, x: 0, y: 4)
+        } else {
+            VStack(spacing: 12) {
+                HStack(spacing: 0) {
+                    statMetric(
+                        title: "总\(selectedType.title)",
+                        value: Formatters.currency(totalAmount),
+                        color: selectedType == .expense ? Color.primary : Color.green
+                    )
+                    Divider().frame(height: 36)
+                    statMetric(
+                        title: "记账笔数",
+                        value: "\(scopedTransactions.count) 笔",
+                        color: Color.primary
+                    )
+                    Divider().frame(height: 36)
+                    statMetric(
+                        title: scope == .month ? "日均\(selectedType.title)" : "月均\(selectedType.title)",
+                        value: Formatters.currency(averageAmount),
+                        color: Color.primary
+                    )
+                }
+
+                if totalAmount > 0 || previousPeriodTotal > 0 {
+                    Divider().padding(.horizontal, 14)
+                    comparisonRow(onHero: false)
+                        .padding(.horizontal, 14)
+                }
+            }
+            .padding(.vertical, 14)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
-        .padding(.vertical, 14)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     @ViewBuilder
-    private var comparisonRow: some View {
+    private func comparisonRow(onHero: Bool) -> some View {
         let prevName = scope == .month ? "上月" : "去年"
         let diff = totalAmount - previousPeriodTotal
 
@@ -486,10 +532,10 @@ struct StatisticsTabView: View {
             HStack(spacing: 6) {
                 Image(systemName: "chart.line.flattrend.xyaxis")
                     .font(.caption)
-                    .foregroundStyle(Color.secondary)
+                    .foregroundStyle(onHero ? Color.white.opacity(0.75) : Color.secondary)
                 Text("\(prevName)暂无\(selectedType.title)记录可供对比")
                     .font(.caption)
-                    .foregroundStyle(Color.secondary)
+                    .foregroundStyle(onHero ? Color.white.opacity(0.8) : Color.secondary)
                 Spacer()
             }
         } else {
@@ -498,6 +544,7 @@ struct StatisticsTabView: View {
             let isDown = diff < -0.005
             let verb = selectedType == .expense ? (isUp ? "多花" : "少花") : (isUp ? "多收" : "少收")
             let badgeColor: Color = {
+                if onHero { return Color.white }
                 if !isUp && !isDown { return Color.secondary }
                 if selectedType == .expense {
                     return isDown ? Color.green : Color.red
@@ -513,23 +560,39 @@ struct StatisticsTabView: View {
                 if isUp || isDown {
                     Text("较\(prevName)\(verb) \(Formatters.currency(abs(diff)))")
                         .font(.caption.weight(.medium))
-                        .foregroundStyle(Color.primary)
+                        .foregroundStyle(onHero ? Color.white : Color.primary)
                         .monospacedDigit()
                     Text(String(format: "%@%.1f%%", isUp ? "+" : "-", pct))
                         .font(.caption2.weight(.semibold))
                         .monospacedDigit()
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(badgeColor.opacity(0.14), in: Capsule())
+                        .background(onHero ? Color.white.opacity(0.22) : badgeColor.opacity(0.14), in: Capsule())
                         .foregroundStyle(badgeColor)
                 } else {
                     Text("与\(prevName)持平")
                         .font(.caption)
-                        .foregroundStyle(Color.secondary)
+                        .foregroundStyle(onHero ? Color.white.opacity(0.85) : Color.secondary)
                 }
                 Spacer()
             }
         }
+    }
+
+    private func heroStatMetric(title: String, value: String, valueColor: Color) -> some View {
+        VStack(spacing: 4) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(Color.white.opacity(0.78))
+            Text(value)
+                .font(.subheadline.weight(.bold))
+                .monospacedDigit()
+                .foregroundStyle(valueColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 6)
     }
 
     private func statMetric(title: String, value: String, color: Color) -> some View {
