@@ -52,16 +52,17 @@ struct TipsGuideView: View {
         TipGuideTopic(
             id: "auto_ocr",
             title: "快捷指令自动识字记账",
-            subtitle: "支付成功页 3 步自动提取金额并弹出校对",
+            subtitle: "支持 2 步免截图「屏幕内容记账」与 3 步截屏识字",
             icon: "doc.text.viewfinder",
             colorHex: "2563EB",
             badge: "效率神器",
             steps: [
-                TipStepItem(title: "配置 3 步苹果快捷指令", detail: "在系统「快捷指令」App 依次添加：① 截屏 → ② 从图像提取文本 → ③ 轻记账：文字识别记账。"),
-                TipStepItem(title: "绑定操作按钮或轻点背面", detail: "去 iPhone「设置 → 操作按钮」或「辅助功能 → 触控 → 轻点背面」绑定该快捷指令。"),
-                TipStepItem(title: "支付完成一键校对", detail: "微信/支付宝付完款触发快捷指令，自动识别实付金额、商户、分类和付款账户，弹出轻记账让你核对无误后点「保存」。")
+                TipStepItem(title: "新推荐：2 步免截图「屏幕内容记账」", detail: "在系统「快捷指令」依次添加：① 获取屏幕上的内容（选「文字」· 全部可见）→ ② 轻记账：屏幕内容记账。直接读取界面文字，免截屏且无 OCR 符号误差。"),
+                TipStepItem(title: "备选：3 步截屏「文字识别记账」", detail: "依次添加：① 截屏 → ② 从图像提取文本 → ③ 轻记账：文字识别记账，适合兼容老系统或图片类收据。"),
+                TipStepItem(title: "精准实付金额 + 自动选账户", detail: "自动截断底部红包/推荐广告，验算「原价 - 优惠 = 实付」锁定真实扣款，并按「交易方式」自动选中你的花呗/支付宝/微信/银行卡账户。"),
+                TipStepItem(title: "备注默认留空，按需点「✨ 候选」", detail: "避免把无关文字自动填进备注；需要写备注时，点备注栏右侧的「✨ 候选」按钮即可一键选填识别到的干净商户名。")
             ],
-            proTip: "全程纯离线运行，不上传任何截图到云端，也不多占 SideStore 侧载 App ID 名额。"
+            proTip: "两种快捷指令均纯离线运行、不额外占用 SideStore 侧载 App ID；具体配置步骤可随时在「设置 → 实验室 → 快捷指令自动化」查看。"
         ),
         TipGuideTopic(
             id: "refund_tags",
@@ -121,14 +122,15 @@ struct TipsGuideView: View {
         ),
         TipGuideTopic(
             id: "backup_sync",
-            title: "离线安全与 iOS/安卓互通",
-            subtitle: "纯本地存储、iCloud 云盘目录同步与跨平台互导",
-            icon: "icloud.and.arrow.up.fill",
+            title: "个性换肤与数据安全",
+            subtitle: "双风格主题自由切换、iCloud 云盘同步与双端互通",
+            icon: "paintbrush.fill",
             colorHex: "14B8A6",
-            badge: "数据安全",
+            badge: "安全与颜值",
             steps: [
+                TipStepItem(title: "双风格主题随心切换", detail: "进入「设置 → 个性化 → 外观与主题」，可实时预览并切换「沉浸换肤」（7 套渐变总览卡 + 按钮 + 柔和页底，含高对比阳光黄）或「经典纯色」（4 套极简纯白/深灰风）。"),
                 TipStepItem(title: "纯离线存储、零账号零广告", detail: "所有账单、账户和小票图都只保存在你自己的手机本地，无服务器、无追踪、不联网也能 100% 使用。"),
-                TipStepItem(title: "iCloud 云盘文件夹自动同步", detail: "进入「设置 → 数据与备份」，绑定一次系统「文件 → iCloud 云盘」下的文件夹，即可一键静默备份或开启记账后自动更新，巨魔与 SideStore 均可用。"),
+                TipStepItem(title: "iCloud 云盘文件夹自动同步", detail: "进入「设置 → 数据管理 → 数据与备份」，绑定一次系统「文件 → iCloud 云盘」下的文件夹，即可一键静默备份或开启记账后自动更新，巨魔与 SideStore 均可用。"),
                 TipStepItem(title: "iOS 与 Android 数据 100% 互通", detail: "导出的 JSON 备份文件双端格式完全统一，iPhone 备份可直接发给安卓版轻记账合并导入（反之亦然）。")
             ],
             proTip: "开启「定期备份提醒」后，如果太久没备份，设置页图标会出现醒目角标提醒你存一份备份。"

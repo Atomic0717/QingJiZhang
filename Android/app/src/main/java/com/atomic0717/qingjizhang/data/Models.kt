@@ -307,6 +307,7 @@ data class ParsedDraft(
     val categoryId: String,
     val accountId: String?,
     val note: String,
+    val candidateNotes: List<String> = emptyList(),
     val rawText: String,
     val summary: String
 )

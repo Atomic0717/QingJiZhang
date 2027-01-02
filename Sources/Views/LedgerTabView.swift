@@ -168,6 +168,7 @@ struct LedgerTabView: View {
                                 .listRowInsets(EdgeInsets())
                                 .listRowBackground(Color.clear)
                         }
+                        .transition(.opacity.combined(with: .move(edge: .top)))
                     }
 
                     if displayMode == .calendar {
@@ -176,6 +177,15 @@ struct LedgerTabView: View {
                                 .listRowInsets(EdgeInsets())
                                 .listRowBackground(Color.clear)
                         }
+                        .transition(
+                            .asymmetric(
+                                insertion: .opacity
+                                    .combined(with: .move(edge: .top))
+                                    .combined(with: .scale(scale: 0.96, anchor: .top)),
+                                removal: .opacity
+                                    .combined(with: .scale(scale: 0.97, anchor: .top))
+                            )
+                        )
 
                         if let dayDate = selectedCalendarDay {
                             Section {
@@ -231,6 +241,10 @@ struct LedgerTabView: View {
                 .listStyle(.insetGrouped)
                 .scrollContentBackground(.hidden)
                 .background(pageBg)
+                .animation(.spring(response: 0.38, dampingFraction: 0.84), value: displayMode)
+                .animation(.spring(response: 0.32, dampingFraction: 0.84), value: showFilterPanel)
+                .animation(.easeInOut(duration: 0.32), value: themeColorRaw)
+                .animation(.easeInOut(duration: 0.32), value: themeStyleRaw)
                 .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "搜索备注、分类、账户或 #标签")
 
                 // Floating quick-add button
@@ -247,6 +261,7 @@ struct LedgerTabView: View {
                         .background(currentTheme.buttonColor, in: Circle())
                         .shadow(color: currentTheme.shadowColor, radius: 10, x: 0, y: 5)
                 }
+                .buttonStyle(BouncyButtonStyle(scale: 0.90))
                 .padding(.trailing, 20)
                 .padding(.bottom, 18)
                 .accessibilityLabel("记一笔")
@@ -466,6 +481,9 @@ struct LedgerTabView: View {
                     Text(Formatters.maskedCurrency(monthExpense, isHidden: privacyMode))
                         .font(.system(size: 32, weight: .bold, design: .rounded))
                         .monospacedDigit()
+                        .numericContentTransition()
+                        .animation(.spring(response: 0.34, dampingFraction: 0.85), value: monthExpense)
+                        .animation(.easeInOut(duration: 0.22), value: privacyMode)
                         .foregroundStyle(currentTheme.heroPrimaryText)
                 }
 
@@ -477,6 +495,9 @@ struct LedgerTabView: View {
                         Text(Formatters.maskedCurrency(monthIncome, isHidden: privacyMode))
                             .font(.subheadline.weight(.semibold))
                             .monospacedDigit()
+                            .numericContentTransition()
+                            .animation(.spring(response: 0.34, dampingFraction: 0.85), value: monthIncome)
+                            .animation(.easeInOut(duration: 0.22), value: privacyMode)
                             .foregroundStyle(currentTheme.heroPrimaryText)
                     }
 
@@ -487,6 +508,9 @@ struct LedgerTabView: View {
                         Text(Formatters.maskedCurrency(monthBalance, isHidden: privacyMode))
                             .font(.subheadline.weight(.semibold))
                             .monospacedDigit()
+                            .numericContentTransition()
+                            .animation(.spring(response: 0.34, dampingFraction: 0.85), value: monthBalance)
+                            .animation(.easeInOut(duration: 0.22), value: privacyMode)
                             .foregroundStyle(monthBalance >= 0 ? currentTheme.heroPrimaryText : currentTheme.heroAlertText)
                     }
 
@@ -537,6 +561,9 @@ struct LedgerTabView: View {
                     Text(Formatters.maskedCurrency(monthExpense, isHidden: privacyMode))
                         .font(.system(size: 32, weight: .bold, design: .rounded))
                         .monospacedDigit()
+                        .numericContentTransition()
+                        .animation(.spring(response: 0.34, dampingFraction: 0.85), value: monthExpense)
+                        .animation(.easeInOut(duration: 0.22), value: privacyMode)
                         .foregroundStyle(Color.primary)
                 }
 
@@ -548,6 +575,9 @@ struct LedgerTabView: View {
                         Text(Formatters.maskedCurrency(monthIncome, isHidden: privacyMode))
                             .font(.subheadline.weight(.semibold))
                             .monospacedDigit()
+                            .numericContentTransition()
+                            .animation(.spring(response: 0.34, dampingFraction: 0.85), value: monthIncome)
+                            .animation(.easeInOut(duration: 0.22), value: privacyMode)
                             .foregroundStyle(Color.green)
                     }
 
@@ -558,6 +588,9 @@ struct LedgerTabView: View {
                         Text(Formatters.maskedCurrency(monthBalance, isHidden: privacyMode))
                             .font(.subheadline.weight(.semibold))
                             .monospacedDigit()
+                            .numericContentTransition()
+                            .animation(.spring(response: 0.34, dampingFraction: 0.85), value: monthBalance)
+                            .animation(.easeInOut(duration: 0.22), value: privacyMode)
                             .foregroundStyle(monthBalance >= 0 ? Color.primary : Color.red)
                     }
 

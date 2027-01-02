@@ -1,5 +1,54 @@
 import SwiftUI
 import Charts
+import UIKit
+
+// MARK: - iOS 16+ Reusable Micro-Animation Helpers
+
+struct BouncyButtonStyle: ButtonStyle {
+    var scale: CGFloat = 0.94
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? scale : 1.0)
+            .animation(.spring(response: 0.24, dampingFraction: 0.68), value: configuration.isPressed)
+    }
+}
+
+struct NumericContentTransitionModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 17.0, *) {
+            content.contentTransition(.numericText())
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    func numericContentTransition() -> some View {
+        modifier(NumericContentTransitionModifier())
+    }
+}
+
+enum WindowTransitionHelper {
+    @MainActor
+    static func crossDissolve(duration: TimeInterval = 0.34, updates: @escaping () -> Void) {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let keyWindow = scenes.flatMap { $0.windows }.first(where: { $0.isKeyWindow }) ?? scenes.first?.windows.first
+        guard let window = keyWindow else {
+            updates()
+            return
+        }
+        UIView.transition(
+            with: window,
+            duration: duration,
+            options: [.transitionCrossDissolve, .allowUserInteraction],
+            animations: {
+                updates()
+            }
+        )
+    }
+}
 
 // MARK: - iOS 16+ Compatible Empty State View
 

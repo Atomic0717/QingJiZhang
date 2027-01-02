@@ -10,6 +10,7 @@ struct TransactionDraft: Identifiable {
     var categoryId: String
     var accountId: String?
     var note: String
+    var candidateNotes: [String] = []
     var rawOCRText: String
     var sourceLabel: String
     var receiptImageData: Data? = nil
@@ -30,11 +31,12 @@ enum PaymentScreenshotParser {
         let midY: CGFloat
     }
 
-    // Direct text parser for Apple Shortcuts "Extract Text from Image -> 文字识别记账"
+    // 1) 3-step screenshot OCR chain ("截屏 -> 从图像提取文本 -> 文字识别记账")
     static func parse(
         text: String,
         categories: [Category],
-        accounts: [AssetAccount]
+        accounts: [AssetAccount],
+        sourcePrefix: String = "已从提取文字识别"
     ) -> TransactionDraft {
         let rawLines = text
             .components(separatedBy: .newlines)
@@ -42,12 +44,37 @@ enum PaymentScreenshotParser {
             .filter { !$0.isEmpty }
 
         let ocrLines = rawLines.enumerated().map { idx, line in
-            OCRLine(text: line, height: 0.04, midY: CGFloat(max(0, rawLines.count - idx)) / CGFloat(max(rawLines.count, 1)))
+            OCRLine(
+                text: line,
+                height: 0.04,
+                midY: CGFloat(max(0, rawLines.count - idx)) / CGFloat(max(rawLines.count, 1))
+            )
         }
-        return parseLines(ocrLines, categories: categories, accounts: accounts, sourcePrefix: "已从提取文字识别")
+        return parseLines(ocrLines, categories: categories, accounts: accounts, sourcePrefix: sourcePrefix)
     }
 
-    // Image OCR parser for in-app PhotosPicker
+    // 2) New 2-step direct screen content chain ("获取屏幕上的内容(文字) -> 屏幕内容记账")
+    static func parseScreenTexts(
+        _ screenTexts: [String],
+        categories: [Category],
+        accounts: [AssetAccount]
+    ) -> TransactionDraft {
+        let flattened = screenTexts
+            .flatMap { $0.components(separatedBy: .newlines) }
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+
+        let ocrLines = flattened.enumerated().map { idx, line in
+            OCRLine(
+                text: line,
+                height: 0.04,
+                midY: CGFloat(max(0, flattened.count - idx)) / CGFloat(max(flattened.count, 1))
+            )
+        }
+        return parseLines(ocrLines, categories: categories, accounts: accounts, sourcePrefix: "已从屏幕内容识别")
+    }
+
+    // 3) In-app PhotosPicker Vision OCR
     static func parse(
         imageData: Data,
         categories: [Category],
@@ -59,53 +86,119 @@ enum PaymentScreenshotParser {
         return draft
     }
 
+    // MARK: - Core Parsing Pipeline
+
     private static func parseLines(
-        _ lines: [OCRLine],
+        _ originalLines: [OCRLine],
         categories: [Category],
         accounts: [AssetAccount],
         sourcePrefix: String
     ) -> TransactionDraft {
-        let rawText = lines.map { $0.text }.joined(separator: "\n")
+        let rawText = originalLines.map { $0.text }.joined(separator: "\n")
 
-        if lines.isEmpty {
+        if originalLines.isEmpty {
             return TransactionDraft(
                 amount: nil,
                 type: .expense,
                 categoryId: "exp_other",
                 accountId: nil,
                 note: "",
+                candidateNotes: [],
                 rawOCRText: "",
                 sourceLabel: "未识别到有效文字，请手动输入"
             )
         }
 
-        let detectedAmount = extractBestAmount(from: lines)
-        let detectedType = detectType(from: rawText, amountLineText: detectedAmount?.lineText)
-        let detectedMerchant = extractMerchant(from: lines, amountLineIndex: detectedAmount?.lineIndex)
+        // Normalize Traditional -> Simplified Chinese (e.g. 回首頁 -> 回首页, 花唄 -> 花呗, 支付寶 -> 支付宝)
+        let normalizedLines = originalLines.map { line in
+            OCRLine(
+                text: normalizeToSimplified(line.text),
+                height: line.height,
+                midY: line.midY
+            )
+        }
+
+        // Cut off bottom marketing / ad noise before parsing amount, category, account, or notes
+        let coreLines = trimAdSection(from: normalizedLines)
+        let coreText = coreLines.map { $0.text }.joined(separator: "\n")
+
+        let detectedAmount = extractBestAmount(from: coreLines)
+        let detectedType = detectType(from: coreText, amountLineText: detectedAmount?.lineText)
+        let paymentMethod = extractPaymentMethod(from: coreLines)
+        let candidates = extractCandidateNotes(
+            from: coreLines,
+            amountLineIndex: detectedAmount?.lineIndex,
+            paymentMethod: paymentMethod
+        )
+        let primaryMerchant = candidates.first ?? ""
+
         let matchedCategoryId = matchCategory(
-            merchant: detectedMerchant,
-            fullText: rawText,
+            merchant: primaryMerchant,
+            fullText: coreText,
             type: detectedType,
             categories: categories
         )
-        let matchedAccountId = matchAccount(fullText: rawText, accounts: accounts)
+        let matchedAccountId = matchAccount(
+            paymentMethod: paymentMethod,
+            fullText: coreText,
+            accounts: accounts
+        )
+
+        let matchedCatName = categories.first(where: { $0.id == matchedCategoryId })?.name
+        let matchedAccName = accounts.first(where: { $0.id == matchedAccountId })?.name
 
         let summary: String
         if let amt = detectedAmount?.value {
-            summary = "\(sourcePrefix) \(Formatters.currency(amt))，请核对后保存"
+            var details: [String] = [Formatters.currency(amt)]
+            if let catName = matchedCatName { details.append(catName) }
+            if let accName = matchedAccName { details.append(accName) }
+            summary = "\(sourcePrefix) \(details.joined(separator: " · "))，请核对后保存"
         } else {
-            summary = "未定位到金额，已提取商户信息供核对"
+            summary = "未定位到实付金额，请核对金额后保存"
         }
 
+        // Per user preference: leave note EMPTY by default; provide clean candidateNotes for 1-tap selection
         return TransactionDraft(
             amount: detectedAmount?.value,
             type: detectedType,
             categoryId: matchedCategoryId,
             accountId: matchedAccountId,
-            note: detectedMerchant,
+            note: "",
+            candidateNotes: candidates,
             rawOCRText: rawText,
             sourceLabel: summary
         )
+    }
+
+    private static func normalizeToSimplified(_ text: String) -> String {
+        let converted = text.applyingTransform(StringTransform("Traditional-Simplified"), reverse: false) ?? text
+        return converted
+            .replacingOccurrences(of: "花唄", with: "花呗")
+            .replacingOccurrences(of: "餘額", with: "余额")
+            .replacingOccurrences(of: "零錢", with: "零钱")
+            .replacingOccurrences(of: "銀行", with: "银行")
+            .replacingOccurrences(of: "儲蓄卡", with: "储蓄卡")
+            .replacingOccurrences(of: "支付寶", with: "支付宝")
+    }
+
+    private static func trimAdSection(from lines: [OCRLine]) -> [OCRLine] {
+        let adBoundaryKeywords = [
+            "恭喜你获得", "恭喜获得", "做任务领", "今日已碰出", "高德扫街榜",
+            "推荐这家店", "评价本店", "支付有礼", "摇一摇", "去看看", "去领取",
+            "立即领取", "免费领", "下一单立", "购卡得", "猜你喜欢", "精选推荐",
+            "专属福利", "团购红包", "领红包", "点击领取", "附近优惠", "买单立减",
+            "步行", "距您", "邀你反馈", "红包金额可叠加", "立即抢"
+        ]
+
+        var result: [OCRLine] = []
+        for (idx, line) in lines.enumerated() {
+            let t = line.text
+            if idx >= 2 && adBoundaryKeywords.contains(where: { t.contains($0) }) {
+                break
+            }
+            result.append(line)
+        }
+        return result.isEmpty ? lines : result
     }
 
     // MARK: - Vision OCR
@@ -120,7 +213,7 @@ enum PaymentScreenshotParser {
             DispatchQueue.global(qos: .userInitiated).async {
                 let request = VNRecognizeTextRequest()
                 request.recognitionLevel = .accurate
-                request.recognitionLanguages = ["zh-Hans", "en-US"]
+                request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"]
                 request.usesLanguageCorrection = true
 
                 let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
@@ -151,29 +244,51 @@ enum PaymentScreenshotParser {
         }
     }
 
-    // MARK: - Amount Extraction
+    // MARK: - Enhanced Amount Extraction (with OCR-Symbol Tolerance & Math Cross-Check)
+
+    private struct AmountCandidate {
+        let value: Double
+        let lineIndex: Int
+        let lineText: String
+        var score: Double
+    }
 
     private static func extractBestAmount(from lines: [OCRLine]) -> (value: Double, lineIndex: Int, lineText: String)? {
         let maxHeight = max(lines.map { $0.height }.max() ?? 0.01, 0.01)
 
-        let ignoredLineKeywords = [
-            "单号", "订单号", "编号", "余额", "剩余", "可用", "优惠", "立减",
-            "减免", "满减", "抵扣", "折扣", "原价", "积分", "尾号", "卡号",
-            "电话", "热线", "客服", "红包抵", "金币", "预计", "返现", "省"
+        let hardIgnoredKeywords = [
+            "单号", "订单号", "编号", "余额", "剩余", "可用", "原价", "积分",
+            "尾号", "卡号", "电话", "热线", "客服", "金币", "能量", "葵花籽",
+            "米", "分钟", "小时", "公里"
+        ]
+        let discountKeywords = [
+            "优惠", "立减", "减免", "满减", "抵扣", "折扣", "红包抵", "返现", "省", "代金券", "立省", "优惠券"
+        ]
+        let discountExactPrevLabels: Set<String> = [
+            "券", "优惠", "优惠券", "红包", "立减", "满减", "折扣", "抵扣", "代金券", "积分抵扣"
         ]
         let positiveLineKeywords = [
-            "实付", "付款金额", "支付金额", "应付", "合计", "总计", "金额", "消费", "支付成功", "付款成功"
+            "实付", "实际支付", "付款金额", "支付金额", "应付", "合计", "总计", "金额", "消费", "支付成功", "付款成功"
         ]
+        let successHeaders = ["支付成功", "付款成功", "收款成功", "交易成功", "扣款成功"]
 
-        let pattern = #"(?:[¥￥]|RMB|CNY)?\s*([+-]?\s*\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)"#
+        let successHeaderIndex = lines.firstIndex(where: { line in
+            successHeaders.contains(where: { line.text.contains($0) })
+        })
+
+        // Match normal currency symbols AND common OCR misreads of ¥ (·, •, *, Y, 羊)
+        let pattern = #"(?:[¥￥·•\*]|RMB|CNY)?\s*([+-]?\s*\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)"#
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
             return nil
         }
 
-        var best: (score: Double, value: Double, lineIndex: Int, lineText: String)?
+        var candidates: [AmountCandidate] = []
+        var discountValues: [Double] = []
 
         for (idx, line) in lines.enumerated() {
             let text = line.text
+            let trimmed = text.trimmingCharacters(in: .whitespaces)
+            let prevText = idx > 0 ? lines[idx - 1].text.trimmingCharacters(in: .whitespaces) : ""
 
             if text.contains(":") && !text.contains("¥") && !text.contains("￥") && !text.contains("金额") && !text.contains("实付") {
                 continue
@@ -181,9 +296,17 @@ enum PaymentScreenshotParser {
             if text.contains("年") && text.contains("月") && text.contains("日") {
                 continue
             }
-            if ignoredLineKeywords.contains(where: { text.contains($0) }) {
+            if hardIgnoredKeywords.contains(where: { text.contains($0) }) {
                 continue
             }
+
+            let isMinusCurrency = trimmed.hasPrefix("-¥") || trimmed.hasPrefix("- ¥")
+                || trimmed.hasPrefix("-￥") || trimmed.hasPrefix("- ￥")
+                || trimmed.hasPrefix("－¥") || trimmed.hasPrefix("－ ¥")
+                || trimmed.hasPrefix("-·") || trimmed.hasPrefix("- ·")
+            let prevIsDiscountLabel = discountExactPrevLabels.contains(prevText)
+                || discountKeywords.contains(where: { prevText.contains($0) })
+            let lineIsDiscount = discountKeywords.contains(where: { text.contains($0) }) || prevIsDiscountLabel
 
             let nsText = text as NSString
             let matches = regex.matches(in: text, options: [], range: NSRange(location: 0, length: nsText.length))
@@ -192,62 +315,107 @@ enum PaymentScreenshotParser {
                 let fullMatch = nsText.substring(with: match.range)
                 let numRange = match.range(at: 1)
                 guard numRange.location != NSNotFound else { continue }
-                let rawNum = nsText.substring(with: numRange)
+                let rawSigned = nsText.substring(with: numRange).replacingOccurrences(of: " ", with: "")
+                let rawNum = rawSigned
                     .replacingOccurrences(of: ",", with: "")
-                    .replacingOccurrences(of: " ", with: "")
                     .replacingOccurrences(of: "+", with: "")
                     .replacingOccurrences(of: "-", with: "")
 
                 guard let value = Double(rawNum), value >= 0.01, value <= 999_999.99 else { continue }
-
-                let hasCurrencySymbol = fullMatch.contains("¥") || fullMatch.contains("￥") || fullMatch.uppercased().contains("RMB") || text.contains("元")
-                let hasDecimal = rawNum.contains(".")
-                if !hasCurrencySymbol && !hasDecimal { continue }
-                if text.contains("%") && !hasCurrencySymbol { continue }
                 if rawNum.count > 10 { continue }
 
-                var score: Double = 0
-                score += Double(line.height / maxHeight) * 65.0
+                let roundedVal = (value * 100).rounded() / 100
 
-                if hasCurrencySymbol { score += 45.0 }
-                if hasDecimal {
-                    let parts = rawNum.split(separator: ".")
-                    score += (parts.count == 2 && parts[1].count == 2) ? 22.0 : 10.0
+                // Record discount values for mathematical cross-check (Original - Discount = Paid!)
+                if lineIsDiscount || (isMinusCurrency && (successHeaderIndex == nil || idx > (successHeaderIndex! + 2))) {
+                    discountValues.append(roundedVal)
+                    continue
                 }
-                if positiveLineKeywords.contains(where: { text.contains($0) }) {
-                    score += 32.0
-                }
+
+                let hasTrueCurrency = fullMatch.contains("¥") || fullMatch.contains("￥")
+                    || fullMatch.uppercased().contains("RMB") || fullMatch.uppercased().contains("CNY")
+                    || text.contains("元")
+                let hasCorruptedCurrency = fullMatch.contains("·") || fullMatch.contains("•") || fullMatch.contains("*")
+                let hasDecimal = rawNum.contains(".")
+                let hasTwoDecimals = hasDecimal && (rawNum.split(separator: ".").last?.count == 2)
+
+                if !hasTrueCurrency && !hasDecimal { continue }
+                if text.contains("%") && !hasTrueCurrency { continue }
 
                 let stripped = text
                     .replacingOccurrences(of: "¥", with: "")
                     .replacingOccurrences(of: "￥", with: "")
+                    .replacingOccurrences(of: "·", with: "")
+                    .replacingOccurrences(of: "•", with: "")
+                    .replacingOccurrences(of: "*", with: "")
                     .replacingOccurrences(of: "元", with: "")
                     .replacingOccurrences(of: "-", with: "")
                     .replacingOccurrences(of: "+", with: "")
                     .replacingOccurrences(of: ",", with: "")
                     .replacingOccurrences(of: " ", with: "")
-                if Double(stripped) != nil {
-                    score += 30.0
+                let isStandaloneAmount = Double(stripped) != nil
+
+                var score: Double = 0
+                score += Double(line.height / maxHeight) * 60.0
+
+                if hasTrueCurrency {
+                    score += 40.0
+                } else if hasCorruptedCurrency && hasDecimal {
+                    // iOS OCR frequently misreads bold ¥ as · or • on Alipay/WeChat screens
+                    score += 36.0
                 }
 
-                let prevText = idx > 0 ? lines[idx - 1].text : ""
-                let nextText = idx + 1 < lines.count ? lines[idx + 1].text : ""
-                if prevText.contains("支付成功") || prevText.contains("付款成功") || nextText.contains("支付成功") {
-                    score += 18.0
+                if hasTwoDecimals {
+                    score += 24.0
+                } else if hasDecimal {
+                    score += 10.0
                 }
 
-                // Earlier lines in payment screens are usually the main paid amount
+                if isStandaloneAmount {
+                    score += 34.0
+                }
+
+                if positiveLineKeywords.contains(where: { text.contains($0) }) {
+                    score += 34.0
+                }
+
+                // Hero paid amount right below "支付成功 / 付款成功" (within 1-3 lines)
+                if let headerIdx = successHeaderIndex, idx > headerIdx && idx <= headerIdx + 3 {
+                    if isStandaloneAmount && (hasDecimal || hasTrueCurrency) {
+                        score += 95.0
+                    } else {
+                        score += 45.0
+                    }
+                } else if idx <= 3 && isStandaloneAmount && hasTwoDecimals {
+                    score += 35.0
+                }
+
+                // Earlier lines in payment screens are strongly favored over detail breakdown rows
                 if idx <= 6 {
-                    score += Double(7 - idx) * 2.0
+                    score += Double(7 - idx) * 3.0
                 }
 
-                if best == nil || score > best!.score {
-                    best = (score, (value * 100).rounded() / 100, idx, text)
+                candidates.append(AmountCandidate(value: roundedVal, lineIndex: idx, lineText: text, score: score))
+            }
+        }
+
+        // Mathematical cross-check: if OriginalPrice - Discount == PaidAmount, lock PaidAmount!
+        if !discountValues.isEmpty && candidates.count >= 2 {
+            for d in discountValues {
+                for i in candidates.indices {
+                    for j in candidates.indices where i != j {
+                        let high = candidates[i].value
+                        let low = candidates[j].value
+                        if high > low && abs((high - d) - low) < 0.015 {
+                            candidates[j].score += 130.0
+                            candidates[i].score -= 65.0
+                        }
+                    }
                 }
             }
         }
 
-        guard let winner = best else { return nil }
+        guard let winner = candidates.max(by: { $0.score < $1.score }) else { return nil }
         return (winner.value, winner.lineIndex, winner.lineText)
     }
 
@@ -269,11 +437,111 @@ enum PaymentScreenshotParser {
         return .expense
     }
 
-    // MARK: - Merchant / Note Extraction
+    // MARK: - Payment Method Extraction & Smart Account Matching
 
-    private static func extractMerchant(from lines: [OCRLine], amountLineIndex: Int?) -> String {
+    private static func extractPaymentMethod(from lines: [OCRLine]) -> String? {
+        let methodLabels = ["交易方式", "支付方式", "付款方式", "扣款方式", "收款方式"]
+        for (idx, line) in lines.enumerated() {
+            let text = line.text
+            for label in methodLabels {
+                if text.hasPrefix(label) {
+                    let rem = String(text.dropFirst(label.count))
+                        .trimmingCharacters(in: CharacterSet(charactersIn: " :：·-"))
+                    if !rem.isEmpty {
+                        return rem
+                    }
+                    if idx + 1 < lines.count {
+                        let next = lines[idx + 1].text.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !next.isEmpty && next.count <= 24 {
+                            return next
+                        }
+                    }
+                }
+            }
+        }
+        return nil
+    }
+
+    static func matchAccount(
+        paymentMethod: String? = nil,
+        fullText: String,
+        accounts: [AssetAccount]
+    ) -> String? {
+        guard !accounts.isEmpty else { return nil }
+
+        func matchAgainstText(_ source: String) -> String? {
+            let lower = normalizeToSimplified(source).lowercased()
+
+            // 1. Exact/substring match against user's own accounts (prefer longer specific name first, e.g. "招商银行" before "银行")
+            let sortedAccounts = accounts.sorted { $0.name.count > $1.name.count }
+            for acc in sortedAccounts {
+                let name = normalizeToSimplified(acc.name).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if name.count >= 2 && lower.contains(name) {
+                    return acc.id
+                }
+            }
+
+            // 2. Credit / Huabei / Baitiao matching
+            if lower.contains("花呗") || lower.contains("白条") || lower.contains("信用卡") {
+                if lower.contains("花呗"),
+                   let acc = accounts.first(where: { $0.name.contains("花呗") }) {
+                    return acc.id
+                }
+                if lower.contains("白条"),
+                   let acc = accounts.first(where: { $0.name.contains("白条") }) {
+                    return acc.id
+                }
+                if lower.contains("信用卡"),
+                   let acc = accounts.first(where: { $0.kind == .credit || $0.name.contains("信用") }) {
+                    return acc.id
+                }
+                if lower.contains("花呗"),
+                   let acc = accounts.first(where: { $0.name.contains("支付宝") }) {
+                    return acc.id
+                }
+            }
+
+            // 3. Common wallet & bank keywords
+            if lower.contains("微信") || lower.contains("零钱") {
+                if let acc = accounts.first(where: { $0.name.contains("微信") }) { return acc.id }
+            }
+            if lower.contains("支付宝") || lower.contains("余额宝") || lower.contains("账户余额") || lower.contains("森林能量") || lower.contains("回首页") {
+                if let acc = accounts.first(where: { $0.name.contains("支付宝") }) { return acc.id }
+            }
+            if lower.contains("银行") || lower.contains("储蓄卡") || lower.contains("借记卡") || lower.contains("云闪付") {
+                if let acc = accounts.first(where: { $0.kind == .bank || $0.name.contains("银行") }) { return acc.id }
+            }
+            return nil
+        }
+
+        // Priority 1: Match explicit payment method line first (e.g. "花呗", "招商银行(1234)", "零钱")
+        if let method = paymentMethod, let matched = matchAgainstText(method) {
+            return matched
+        }
+
+        // Priority 2: Match pre-ad core receipt text
+        return matchAgainstText(fullText)
+    }
+
+    // MARK: - Clean Candidate Notes (for 1-Tap User Picker, Never Auto-Filled)
+
+    private static func extractCandidateNotes(
+        from lines: [OCRLine],
+        amountLineIndex: Int?,
+        paymentMethod: String?
+    ) -> [String] {
+        var results: [String] = []
+        var seen: Set<String> = []
+
+        func appendCandidate(_ raw: String) {
+            let cleaned = cleanMerchantName(raw)
+            guard cleaned.count >= 2, cleaned.count <= 22 else { return }
+            guard !seen.contains(cleaned) else { return }
+            seen.insert(cleaned)
+            results.append(cleaned)
+        }
+
         let labelPrefixes = ["收款方", "商户全称", "商户名称", "商户", "商家", "付款给", "交易对象", "商品说明", "商品"]
-
         for (idx, line) in lines.enumerated() {
             let text = line.text
             for prefix in labelPrefixes {
@@ -283,89 +551,93 @@ enum PaymentScreenshotParser {
                     if remainder.isEmpty, idx + 1 < lines.count {
                         remainder = lines[idx + 1].text.trimmingCharacters(in: .whitespacesAndNewlines)
                     }
-                    let cleaned = cleanMerchantName(remainder)
-                    if !cleaned.isEmpty {
-                        return cleaned
+                    if isCleanNoteCandidate(remainder) {
+                        appendCandidate(remainder)
                     }
                 }
             }
         }
 
-        let boilerplateExact: Set<String> = [
-            "支付成功", "付款成功", "收款成功", "完成", "确定", "返回", "返回商家",
-            "查看账单", "账单详情", "微信支付", "支付宝", "云闪付", "Apple Pay",
-            "零钱", "零钱通", "余额", "余额宝", "花呗", "信用卡", "支付方式",
-            "当前状态", "支付时间", "交易单号", "商户单号", "安全保障", "摇一摇",
-            "去看看", "立即领取", "免费领", "立减金", "支付有礼", "服务", "订单详情"
-        ]
-        let boilerplateContains = [
-            "支付成功", "付款成功", "已优惠", "立减", "银行", "零钱", "余额宝",
-            "花呗", "信用卡", "单号", "支付时间", "支付方式", "查看", "完成",
-            "微信支付", "支付宝", "积分", "优惠券", "摇一摇", "有礼", "客服", "保障"
-        ]
-
-        func isValidMerchantCandidate(_ text: String) -> Bool {
-            let cleaned = cleanMerchantName(text)
-            guard cleaned.count >= 2, cleaned.count <= 24 else { return false }
-            if boilerplateExact.contains(cleaned) { return false }
-            if boilerplateContains.contains(where: { cleaned.contains($0) }) { return false }
-            if cleaned.contains("¥") || cleaned.contains("￥") || cleaned.contains(":") || cleaned.contains("5G") || cleaned.contains("%") {
-                return false
-            }
-            let digitCount = cleaned.filter { $0.isNumber }.count
-            if digitCount > cleaned.count / 2 { return false }
-            return true
-        }
-
+        // Scan nearby lines around the amount first, then the rest of the core receipt
+        var orderedIndices: [Int] = []
         if let amtIdx = amountLineIndex {
-            let nearbyIndices = [amtIdx - 1, amtIdx - 2, amtIdx + 1, amtIdx + 2]
-            for i in nearbyIndices where i >= 0 && i < lines.count {
-                if isValidMerchantCandidate(lines[i].text) {
-                    return cleanMerchantName(lines[i].text)
+            for offset in [1, 2, 3, -1, -2, 4, 5] {
+                let target = amtIdx + offset
+                if target >= 0 && target < lines.count && !orderedIndices.contains(target) {
+                    orderedIndices.append(target)
                 }
             }
         }
-
-        for line in lines where isValidMerchantCandidate(line.text) {
-            return cleanMerchantName(line.text)
+        for idx in lines.indices where !orderedIndices.contains(idx) {
+            orderedIndices.append(idx)
         }
 
-        return ""
+        for idx in orderedIndices {
+            let text = lines[idx].text
+            if isCleanNoteCandidate(text) {
+                appendCandidate(text)
+            }
+            if results.count >= 5 { break }
+        }
+
+        if let method = paymentMethod, results.count < 6 {
+            appendCandidate(method)
+        }
+
+        return Array(results.prefix(6))
+    }
+
+    private static func isCleanNoteCandidate(_ raw: String) -> Bool {
+        let cleaned = cleanMerchantName(raw)
+        guard cleaned.count >= 2, cleaned.count <= 22 else { return false }
+
+        let exactIgnore: Set<String> = [
+            "支付成功", "付款成功", "收款成功", "交易成功", "完成", "确定", "返回",
+            "回首页", "返回商家", "查看账单", "账单详情", "微信支付", "支付宝", "云闪付",
+            "Apple Pay", "零钱", "零钱通", "余额", "余额宝", "花呗", "信用卡",
+            "支付方式", "交易方式", "付款方式", "当前状态", "支付时间", "交易单号",
+            "商户单号", "安全保障", "摇一摇", "去看看", "去领取", "立即领取", "免费领",
+            "立减金", "支付有礼", "服务", "订单详情", "券", "优惠", "红包", "备注"
+        ]
+        let containsIgnore = [
+            "支付成功", "付款成功", "收款成功", "已优惠", "立减", "单号", "支付时间",
+            "支付方式", "交易方式", "付款方式", "查看", "完成", "积分", "优惠券",
+            "摇一摇", "有礼", "客服", "保障", "森林能量", "葵花籽", "恭喜", "做任务",
+            "红包", "高德扫街", "推荐这家店", "评价本店", "回首页", "步行", "去领取", "去看看"
+        ]
+
+        if exactIgnore.contains(cleaned) { return false }
+        if containsIgnore.contains(where: { cleaned.contains($0) }) { return false }
+        if cleaned.contains("¥") || cleaned.contains("￥") || cleaned.contains(":") || cleaned.contains("：")
+            || cleaned.contains("5G") || cleaned.contains("%") {
+            return false
+        }
+
+        // Reject pure or mostly numeric strings (like "· 8.00", "13:40", "2026-12-31")
+        let strippedNum = cleaned
+            .replacingOccurrences(of: "·", with: "")
+            .replacingOccurrences(of: "•", with: "")
+            .replacingOccurrences(of: "*", with: "")
+            .replacingOccurrences(of: "-", with: "")
+            .replacingOccurrences(of: "+", with: "")
+            .replacingOccurrences(of: ",", with: "")
+            .replacingOccurrences(of: " ", with: "")
+        if Double(strippedNum) != nil { return false }
+
+        let digitCount = cleaned.filter { $0.isNumber }.count
+        if digitCount > cleaned.count / 2 { return false }
+        return true
     }
 
     private static func cleanMerchantName(_ raw: String) -> String {
-        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        var s = raw
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "·•*()-—_[]【】"))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         if s.count > 22 {
             s = String(s.prefix(22))
         }
         return s
-    }
-
-    // MARK: - Smart Account Matching
-
-    static func matchAccount(fullText: String, accounts: [AssetAccount]) -> String? {
-        guard !accounts.isEmpty else { return nil }
-        let lower = fullText.lowercased()
-
-        // 1. Exact account name match first (handles custom banks like "招商银行", "花呗", "余额宝")
-        for acc in accounts {
-            let name = acc.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if name.count >= 2 && lower.contains(name) {
-                return acc.id
-            }
-        }
-
-        // 2. Common Chinese payment keyword matching
-        if lower.contains("微信") || lower.contains("零钱") {
-            if let acc = accounts.first(where: { $0.name.contains("微信") }) { return acc.id }
-        }
-        if lower.contains("支付宝") || lower.contains("余额宝") || lower.contains("花呗") {
-            if let acc = accounts.first(where: { $0.name.contains("支付宝") }) { return acc.id }
-        }
-        if lower.contains("银行") || lower.contains("储蓄卡") || lower.contains("借记卡") || lower.contains("云闪付") {
-            if let acc = accounts.first(where: { $0.kind == .bank || $0.name.contains("银行") }) { return acc.id }
-        }
-        return nil
     }
 
     // MARK: - Smart Category Matching
@@ -376,7 +648,7 @@ enum PaymentScreenshotParser {
         type: TransactionType,
         categories: [Category]
     ) -> String {
-        let combined = "\(merchant) \(fullText)".lowercased()
+        let combined = normalizeToSimplified("\(merchant) \(fullText)").lowercased()
         let typedCategories = categories.filter { $0.type == type }
 
         for cat in typedCategories where cat.isCustom {
@@ -388,14 +660,14 @@ enum PaymentScreenshotParser {
         if type == .expense {
             let rules: [(id: String, keywords: [String])] = [
                 ("exp_food", [
-                    "餐", "饭", "面", "粉", "粥", "火锅", "烧烤", "烤肉", "奶茶", "咖啡",
+                    "餐", "饭", "面", "粉", "炒粉", "粥", "火锅", "烧烤", "烤肉", "奶茶", "咖啡",
                     "瑞幸", "星巴克", "luckin", "starbucks", "麦当劳", "肯德基", "kfc",
                     "必胜客", "汉堡", "霸王茶姬", "喜茶", "奈雪", "蜜雪", "茶百道", "古茗",
                     "美团外卖", "饿了么", "食堂", "小吃", "烘焙", "蛋糕", "面包", "水果",
                     "海底捞", "茶", "酒", "料理", "寿司", "披萨", "炸鸡", "零食", "甜品", "早点", "早餐", "午餐", "晚餐"
                 ]),
                 ("exp_transport", [
-                    "地铁", "公交", "滴滴", "打车", "出行", "高德", "哈啰", "青桔", "单车",
+                    "地铁", "公交", "滴滴", "打车", "出行", "高德打车", "哈啰", "青桔", "单车",
                     "12306", "铁路", "高铁", "火车", "航空", "机票", "加油", "中石化", "中石油",
                     "充电", "停车", "高速", "etc", "网约车", "出租车", "顺风车"
                 ]),

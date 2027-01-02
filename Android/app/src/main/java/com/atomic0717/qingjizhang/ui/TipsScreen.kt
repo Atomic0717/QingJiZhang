@@ -54,16 +54,17 @@ private val androidTipTopics = listOf(
     AndroidTipTopic(
         id = "clipboard_parse",
         title = "剪贴板一键识别支付文字",
-        subtitle = "复制微信/支付宝账单文字或短信，一键自动填单",
+        subtitle = "智能验算实付金额、自动选账户与「✨ 候选」备注",
         icon = Icons.Rounded.ContentPasteSearch,
         color = Color(0xFF2563EB),
         badge = "效率神器",
         steps = listOf(
             AndroidTipStep("复制支付通知或账单文字", "收到微信/支付宝扣款通知、银行动账短信或订单详情文字时，复制任意一段支付文本。"),
             AndroidTipStep("点记账页右上角识别图标", "打开轻记账点右下角「+」，再点右上角剪贴板识别图标。"),
-            AndroidTipStep("核对自动填充结果并保存", "App 会纯离线自动提取金额、收支类型、商户备注、分类和付款账户，你只需核对一眼点「保存」。")
+            AndroidTipStep("自动锁定实付金额与付款账户", "纯离线过滤底部广告与优惠券金额，自动验算「原价 - 优惠 = 实付」，并按「交易方式」自动选中你的花呗/支付宝/微信/银行卡账户。"),
+            AndroidTipStep("备注默认留空，按需点「✨ 候选」", "避免把无关广告塞进备注；想写备注时点备注栏右侧的「✨ 候选」按钮即可一键选填识别到的干净商户名。")
         ),
-        proTip = "全流程纯本地正则解析，不联网、不上传任何短信或隐私内容。"
+        proTip = "全流程纯本地离线解析，不联网、不上传任何短信或隐私内容。"
     ),
     AndroidTipTopic(
         id = "refund_tags",
@@ -123,14 +124,15 @@ private val androidTipTopics = listOf(
     ),
     AndroidTipTopic(
         id = "backup_sync",
-        title = "离线安全与 iOS/安卓互通",
-        subtitle = "纯本地存储、JSON 双端无损互导与定期备份提醒",
-        icon = Icons.Rounded.CloudDone,
+        title = "个性换肤与数据安全",
+        subtitle = "双风格主题自由切换、JSON 双端无损互导与备份提醒",
+        icon = Icons.Rounded.Palette,
         color = Color(0xFF14B8A6),
-        badge = "数据安全",
+        badge = "安全与颜值",
         steps = listOf(
+            AndroidTipStep("双风格主题随心切换", "进入「设置 → 个性化 → 外观与主题」，可实时预览并切换「沉浸换肤」（7 套渐变总览卡 + 按钮 + 柔和页底，含高对比阳光黄）或「经典纯色」（4 套极简纯白/深灰风）。"),
             AndroidTipStep("纯离线存储、零账号零广告", "所有账单、账户和小票图都只存在手机本地，无服务器、不联网也能 100% 正常使用。"),
-            AndroidTipStep("iOS 与 Android 数据 100% 互通", "在「设置 → 数据与备份」导出的 JSON 备份文件与 iOS 版轻记账完全通用，两台手机可直接互相导入合并。"),
+            AndroidTipStep("iOS 与 Android 数据 100% 互通", "在「设置 → 数据管理 → 数据与备份」导出的 JSON 备份文件与 iOS 版轻记账完全通用，两台手机可直接互相导入合并。"),
             AndroidTipStep("定期备份提醒与覆盖升级", "开启定期备份提醒后，超时未备份会在设置图标显示提醒红点；新版 APK 签名固定，后续更新可直接覆盖安装保留全部数据。")
         ),
         proTip = "换手机或重装前顺手导出一份 JSON 备份存进网盘或发到文件传输助手，一辈子不丢账！"

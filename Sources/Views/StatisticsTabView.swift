@@ -635,6 +635,8 @@ struct StatisticsTabView: View {
             Text(value)
                 .font(.subheadline.weight(.bold))
                 .monospacedDigit()
+                .numericContentTransition()
+                .animation(.spring(response: 0.34, dampingFraction: 0.84), value: value)
                 .foregroundStyle(valueColor)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
@@ -651,6 +653,8 @@ struct StatisticsTabView: View {
             Text(value)
                 .font(.subheadline.weight(.bold))
                 .monospacedDigit()
+                .numericContentTransition()
+                .animation(.spring(response: 0.34, dampingFraction: 0.84), value: value)
                 .foregroundStyle(color)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
@@ -672,6 +676,8 @@ struct StatisticsTabView: View {
                 centerTitle: "总\(selectedType.title)",
                 centerValue: Formatters.currency(totalAmount)
             )
+            .animation(.spring(response: 0.45, dampingFraction: 0.82), value: totalAmount)
+            .animation(.spring(response: 0.45, dampingFraction: 0.82), value: selectedType)
 
             let columns = [GridItem(.flexible()), GridItem(.flexible())]
             LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
@@ -734,6 +740,9 @@ struct StatisticsTabView: View {
                 AxisMarks(position: .leading, values: .automatic(desiredCount: 4))
             }
             .frame(height: 185)
+            .animation(.spring(response: 0.45, dampingFraction: 0.82), value: totalAmount)
+            .animation(.spring(response: 0.45, dampingFraction: 0.82), value: scope)
+            .animation(.spring(response: 0.45, dampingFraction: 0.82), value: selectedType)
         }
         .padding(16)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))

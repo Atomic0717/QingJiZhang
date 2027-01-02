@@ -16,8 +16,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.atomic0717.qingjizhang
         PRODUCT_NAME: QingJiZhang
-        MARKETING_VERSION: "1.4.2"
-        CURRENT_PROJECT_VERSION: "8"
+        MARKETING_VERSION: "1.4.3"
+        CURRENT_PROJECT_VERSION: "9"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         SUPPORTS_MACCATALYST: NO

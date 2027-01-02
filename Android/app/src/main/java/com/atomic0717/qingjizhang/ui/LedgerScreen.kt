@@ -1,6 +1,13 @@
 package com.atomic0717.qingjizhang.ui
 
 import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -475,9 +482,13 @@ fun LedgerScreen(
                 }
             }
 
-            // Multi-filter & Live Totals Bar
-            if (!isCalendarMode && (showFilterPanel || hasActiveFilter)) {
-                item {
+            // Multi-filter & Live Totals Bar (animated expand/collapse)
+            item(key = "filter_panel_slot") {
+                AnimatedVisibility(
+                    visible = !isCalendarMode && (showFilterPanel || hasActiveFilter),
+                    enter = fadeIn(tween(220)) + expandVertically(tween(260)),
+                    exit = fadeOut(tween(180)) + shrinkVertically(tween(220))
+                ) {
                     FilterPanelCard(
                         repo = repo,
                         accent = accent,
@@ -513,8 +524,13 @@ fun LedgerScreen(
                 }
             }
 
-            if (isCalendarMode) {
-                item {
+            // Animated Calendar Heatmap Card
+            item(key = "calendar_heatmap_slot") {
+                AnimatedVisibility(
+                    visible = isCalendarMode,
+                    enter = fadeIn(tween(260)) + expandVertically(tween(300)) + scaleIn(initialScale = 0.96f, animationSpec = tween(280)),
+                    exit = fadeOut(tween(180)) + shrinkVertically(tween(240))
+                ) {
                     CalendarHeatmapCard(
                         month = selectedMonth,
                         transactions = allMonthTx,
@@ -524,7 +540,9 @@ fun LedgerScreen(
                         onSelectDay = { selectedDay = it }
                     )
                 }
+            }
 
+            if (isCalendarMode) {
                 val dayItems = allMonthTx.filter { Formatters.localDate(it.dateMillis) == selectedDay }
                 item {
                     Text(

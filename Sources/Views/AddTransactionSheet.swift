@@ -39,6 +39,7 @@ struct AddTransactionSheet: View {
     @State private var showDeleteConfirm: Bool = false
     @State private var ocrBannerText: String?
     @State private var ocrRawText: String = ""
+    @State private var ocrCandidateNotes: [String] = []
     @State private var showRawOCRText: Bool = false
     @State private var pickedPhotoItem: PhotosPickerItem?
     @State private var isScanningImage: Bool = false
@@ -168,6 +169,7 @@ struct AddTransactionSheet: View {
                     frequentNotesBar
                         .padding(.top, 7)
                         .background(Color(.secondarySystemGroupedBackground))
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
                 }
 
                 // Optional inline Tag bar (shown when user toggles #标签 or already has tags)
@@ -175,6 +177,7 @@ struct AddTransactionSheet: View {
                     tagEditorBar
                         .padding(.top, 7)
                         .background(Color(.secondarySystemGroupedBackground))
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
                 }
 
                 // Receipt thumbnail strip (only when a photo is attached)
@@ -182,6 +185,7 @@ struct AddTransactionSheet: View {
                     receiptPreviewStrip(receiptImg)
                         .padding(.top, 6)
                         .background(Color(.secondarySystemGroupedBackground))
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
                 }
 
                 // Compact date, account, tags, receipt & note bar
@@ -350,22 +354,24 @@ struct AddTransactionSheet: View {
     // MARK: - Subviews
 
     private func applyDraft(_ draft: TransactionDraft) {
-        type = draft.type
-        selectedCategoryId = draft.categoryId
-        selectedAccountId = draft.accountId
-        if let amt = draft.amount, amt > 0 {
-            expression = Formatters.plainAmount(amt)
-        }
-        if !draft.note.isEmpty {
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+            type = draft.type
+            selectedCategoryId = draft.categoryId
+            selectedAccountId = draft.accountId
+            if let amt = draft.amount, amt > 0 {
+                expression = Formatters.plainAmount(amt)
+            }
+            // Per user preference: leave note blank by default; expose recognized candidates via picker button
             note = draft.note
+            ocrCandidateNotes = draft.candidateNotes
+            if let imgData = draft.receiptImageData {
+                pendingReceiptData = imgData
+                removeExistingReceipt = false
+            }
+            ocrBannerText = draft.sourceLabel
+            ocrRawText = draft.rawOCRText
+            showRawOCRText = false
         }
-        if let imgData = draft.receiptImageData {
-            pendingReceiptData = imgData
-            removeExistingReceipt = false
-        }
-        ocrBannerText = draft.sourceLabel
-        ocrRawText = draft.rawOCRText
-        showRawOCRText = false
     }
 
     private func refundBanner(for tx: Transaction) -> some View {
@@ -487,6 +493,8 @@ struct AddTransactionSheet: View {
                 Text(expression)
                     .font(.system(size: 34, weight: .bold, design: .rounded))
                     .monospacedDigit()
+                    .numericContentTransition()
+                    .animation(.spring(response: 0.22, dampingFraction: 0.82), value: expression)
                     .foregroundStyle(type == .expense ? Color.primary : Color.green)
                     .lineLimit(1)
                     .minimumScaleFactor(0.45)
@@ -499,7 +507,9 @@ struct AddTransactionSheet: View {
         return Button {
             isNoteFocused = false
             lightHaptic()
-            selectedCategoryId = category.id
+            withAnimation(.spring(response: 0.26, dampingFraction: 0.72)) {
+                selectedCategoryId = category.id
+            }
         } label: {
             VStack(spacing: 6) {
                 ZStack {
@@ -510,6 +520,7 @@ struct AddTransactionSheet: View {
                         .font(.system(size: 19, weight: .medium))
                         .foregroundStyle(isSelected ? Color.white : category.color)
                 }
+                .scaleEffect(isSelected ? 1.07 : 1.0)
                 Text(category.name)
                     .font(.caption.weight(isSelected ? .semibold : .regular))
                     .foregroundStyle(isSelected ? Color.primary : Color.secondary)
@@ -518,7 +529,7 @@ struct AddTransactionSheet: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 4)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(BouncyButtonStyle(scale: 0.92))
     }
 
     private var frequentNotesBar: some View {
@@ -750,28 +761,65 @@ struct AddTransactionSheet: View {
                 Spacer()
             }
 
-            HStack(spacing: 6) {
-                Image(systemName: "pencil")
-                    .font(.caption)
-                    .foregroundStyle(Color.secondary)
-                TextField("添加备注（选填）", text: $note)
-                    .font(.subheadline)
-                    .focused($isNoteFocused)
-                    .submitLabel(.done)
-                if !note.isEmpty {
-                    Button {
-                        note = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.caption)
-                            .foregroundStyle(Color.secondary)
+            HStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "pencil")
+                        .font(.caption)
+                        .foregroundStyle(Color.secondary)
+                    TextField("添加备注（选填）", text: $note)
+                        .font(.subheadline)
+                        .focused($isNoteFocused)
+                        .submitLabel(.done)
+                    if !note.isEmpty {
+                        Button {
+                            note = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.caption)
+                                .foregroundStyle(Color.secondary)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                if !ocrCandidateNotes.isEmpty {
+                    Menu {
+                        Section("选择识别内容填入备注") {
+                            ForEach(ocrCandidateNotes, id: \.self) { candidate in
+                                Button {
+                                    lightHaptic()
+                                    note = candidate
+                                    isNoteFocused = false
+                                } label: {
+                                    Label(candidate, systemImage: note == candidate ? "checkmark" : "text.quote")
+                                }
+                            }
+                        }
+                        if !note.isEmpty {
+                            Divider()
+                            Button(role: .destructive) {
+                                note = ""
+                            } label: {
+                                Label("清空备注", systemImage: "xmark.circle")
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "sparkles")
+                                .font(.caption2.weight(.semibold))
+                            Text("候选")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(currentTheme.buttonColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .foregroundStyle(currentTheme.onButtonColor)
+                    }
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
     }
 
@@ -862,7 +910,7 @@ struct AddTransactionSheet: View {
                 .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .foregroundStyle(Color.primary)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(BouncyButtonStyle(scale: 0.94))
     }
 
     private func operatorKey(_ op: String) -> some View {
@@ -878,7 +926,7 @@ struct AddTransactionSheet: View {
                 .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .foregroundStyle(Color.primary)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(BouncyButtonStyle(scale: 0.94))
     }
 
     private func actionKey(title: String? = nil, systemName: String? = nil, action: @escaping () -> Void) -> some View {
@@ -901,7 +949,7 @@ struct AddTransactionSheet: View {
             .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .foregroundStyle(Color.primary)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(BouncyButtonStyle(scale: 0.94))
     }
 
     private var confirmKey: some View {
@@ -926,7 +974,7 @@ struct AddTransactionSheet: View {
                 )
                 .foregroundStyle(currentTheme.onButtonColor)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(BouncyButtonStyle(scale: 0.94))
         .disabled(!hasPendingOperator && !canSave)
     }
 

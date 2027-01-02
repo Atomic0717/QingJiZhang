@@ -11,8 +11,8 @@ android {
         applicationId = "com.atomic0717.qingjizhang"
         minSdk = 26
         targetSdk = 34
-        versionCode = 8
-        versionName = "1.4.2"
+        versionCode = 9
+        versionName = "1.4.3"
     }
 
     signingConfigs {

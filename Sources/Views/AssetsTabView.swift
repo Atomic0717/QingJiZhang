@@ -271,6 +271,9 @@ struct AssetsTabView: View {
                     Text(Formatters.maskedCurrency(store.netWorth, isHidden: privacyMode))
                         .font(.system(size: 32, weight: .bold, design: .rounded))
                         .monospacedDigit()
+                        .numericContentTransition()
+                        .animation(.spring(response: 0.32, dampingFraction: 0.85), value: store.netWorth)
+                        .animation(.easeInOut(duration: 0.22), value: privacyMode)
                         .foregroundStyle(store.netWorth >= 0 ? currentTheme.heroPrimaryText : currentTheme.heroAlertText)
                 }
 
@@ -282,6 +285,8 @@ struct AssetsTabView: View {
                         Text(Formatters.maskedCurrency(store.totalPositiveAssets, isHidden: privacyMode))
                             .font(.subheadline.weight(.semibold))
                             .monospacedDigit()
+                            .numericContentTransition()
+                            .animation(.easeInOut(duration: 0.22), value: privacyMode)
                             .foregroundStyle(currentTheme.heroPrimaryText)
                     }
 
@@ -292,6 +297,8 @@ struct AssetsTabView: View {
                         Text(Formatters.maskedCurrency(store.totalLiabilities, isHidden: privacyMode))
                             .font(.subheadline.weight(.semibold))
                             .monospacedDigit()
+                            .numericContentTransition()
+                            .animation(.easeInOut(duration: 0.22), value: privacyMode)
                             .foregroundStyle(store.totalLiabilities > 0 ? currentTheme.heroAlertText : currentTheme.heroSecondaryText)
                     }
 
@@ -310,6 +317,9 @@ struct AssetsTabView: View {
                     Text(Formatters.maskedCurrency(store.netWorth, isHidden: privacyMode))
                         .font(.system(size: 32, weight: .bold, design: .rounded))
                         .monospacedDigit()
+                        .numericContentTransition()
+                        .animation(.spring(response: 0.32, dampingFraction: 0.85), value: store.netWorth)
+                        .animation(.easeInOut(duration: 0.22), value: privacyMode)
                         .foregroundStyle(store.netWorth >= 0 ? Color.primary : Color.red)
                 }
 
@@ -321,6 +331,8 @@ struct AssetsTabView: View {
                         Text(Formatters.maskedCurrency(store.totalPositiveAssets, isHidden: privacyMode))
                             .font(.subheadline.weight(.semibold))
                             .monospacedDigit()
+                            .numericContentTransition()
+                            .animation(.easeInOut(duration: 0.22), value: privacyMode)
                             .foregroundStyle(Color.green)
                     }
 
@@ -331,6 +343,8 @@ struct AssetsTabView: View {
                         Text(Formatters.maskedCurrency(store.totalLiabilities, isHidden: privacyMode))
                             .font(.subheadline.weight(.semibold))
                             .monospacedDigit()
+                            .numericContentTransition()
+                            .animation(.easeInOut(duration: 0.22), value: privacyMode)
                             .foregroundStyle(store.totalLiabilities > 0 ? Color.red : Color.secondary)
                     }
 

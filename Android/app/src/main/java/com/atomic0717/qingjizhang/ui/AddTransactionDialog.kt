@@ -91,6 +91,8 @@ fun AddTransactionDialog(
     var showReceiptViewer by remember { mutableStateOf(false) }
 
     var accountMenuOpen by remember { mutableStateOf(false) }
+    var candidateMenuOpen by remember { mutableStateOf(false) }
+    var ocrCandidateNotes by remember { mutableStateOf<List<String>>(emptyList()) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showRefundDialog by remember { mutableStateOf(false) }
     var ocrBanner by remember {
@@ -212,7 +214,9 @@ fun AddTransactionDialog(
                                 if (draft.amount != null && draft.amount > 0) {
                                     expression = Formatters.plainAmount(draft.amount)
                                 }
-                                if (draft.note.isNotEmpty()) note = draft.note
+                                // Keep note blank by default; expose recognized candidates via picker button
+                                note = draft.note
+                                ocrCandidateNotes = draft.candidateNotes
                                 ocrBanner = draft.summary
                             }) {
                                 Icon(Icons.Rounded.ContentPasteSearch, contentDescription = "剪贴板识别记账", tint = accent)
@@ -622,15 +626,73 @@ fun AddTransactionDialog(
                             }
                         }
 
-                        OutlinedTextField(
-                            value = note,
-                            onValueChange = { note = it },
-                            placeholder = { Text("备注（选填）", fontSize = 13.sp) },
-                            singleLine = true,
-                            textStyle = LocalTextStyle.current.copy(fontSize = 13.sp),
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp)
-                        )
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = note,
+                                onValueChange = { note = it },
+                                placeholder = { Text("备注（选填）", fontSize = 13.sp) },
+                                singleLine = true,
+                                textStyle = LocalTextStyle.current.copy(fontSize = 13.sp),
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+
+                            if (ocrCandidateNotes.isNotEmpty()) {
+                                val candTheme = LocalQingTheme.current
+                                Box {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(candTheme.buttonColor)
+                                            .clickable { candidateMenuOpen = true }
+                                            .padding(horizontal = 11.dp, vertical = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.AutoAwesome,
+                                            contentDescription = "识别候选",
+                                            tint = candTheme.onButtonColor,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            "候选",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = candTheme.onButtonColor
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = candidateMenuOpen,
+                                        onDismissRequest = { candidateMenuOpen = false }
+                                    ) {
+                                        ocrCandidateNotes.forEach { cand ->
+                                            DropdownMenuItem(
+                                                text = { Text(cand, fontSize = 13.sp) },
+                                                onClick = {
+                                                    note = cand
+                                                    candidateMenuOpen = false
+                                                }
+                                            )
+                                        }
+                                        if (note.isNotEmpty()) {
+                                            HorizontalDivider()
+                                            DropdownMenuItem(
+                                                text = { Text("清空备注", fontSize = 13.sp, color = DangerRed) },
+                                                onClick = {
+                                                    note = ""
+                                                    candidateMenuOpen = false
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     // Custom Calculator Keypad

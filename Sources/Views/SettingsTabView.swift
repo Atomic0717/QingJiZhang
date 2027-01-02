@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct SettingsTabView: View {
@@ -73,27 +74,21 @@ struct SettingsTabView: View {
                     }
                 }
 
-                // Lab: Shortcuts & Tips Guide
-                Section("实验室") {
+                // Appearance & Theme Dedicated Subpage Entry (swapped before Data Management)
+                Section("个性化") {
                     NavigationLink {
-                        ShortcutsGuideView()
-                    } label: {
-                        Label("快捷指令自动化", systemImage: "bolt.circle")
-                    }
-
-                    NavigationLink {
-                        TipsGuideView()
+                        AppearanceThemeView()
                     } label: {
                         HStack {
                             Label {
-                                Text("使用提示")
+                                Text("外观与主题")
                                     .foregroundStyle(Color.primary)
                             } icon: {
-                                Image(systemName: "lightbulb.fill")
+                                Image(systemName: "paintbrush.fill")
                                     .foregroundStyle(themeAccent)
                             }
                             Spacer()
-                            Text("功能说明书")
+                            Text("\(themeStyle.title) · \(currentTheme.title)")
                                 .font(.subheadline)
                                 .foregroundStyle(Color.secondary)
                         }
@@ -121,21 +116,27 @@ struct SettingsTabView: View {
                     }
                 }
 
-                // Appearance & Theme Dedicated Subpage Entry
-                Section("个性化") {
+                // Lab: Shortcuts & Tips Guide (placed right above About)
+                Section("实验室") {
                     NavigationLink {
-                        AppearanceThemeView()
+                        ShortcutsGuideView()
+                    } label: {
+                        Label("快捷指令自动化", systemImage: "bolt.circle")
+                    }
+
+                    NavigationLink {
+                        TipsGuideView()
                     } label: {
                         HStack {
                             Label {
-                                Text("外观与主题")
+                                Text("使用提示")
                                     .foregroundStyle(Color.primary)
                             } icon: {
-                                Image(systemName: "paintbrush.fill")
+                                Image(systemName: "lightbulb.fill")
                                     .foregroundStyle(themeAccent)
                             }
                             Spacer()
-                            Text("\(themeStyle.title) · \(currentTheme.title)")
+                            Text("功能说明书")
                                 .font(.subheadline)
                                 .foregroundStyle(Color.secondary)
                         }
@@ -147,7 +148,7 @@ struct SettingsTabView: View {
                     HStack {
                         Text("应用版本")
                         Spacer()
-                        Text("轻记账 v1.4.2")
+                        Text("轻记账 v1.4.3")
                             .foregroundStyle(Color.secondary)
                     }
                 }
@@ -173,6 +174,12 @@ struct AppearanceThemeView: View {
     @AppStorage("themeColor") private var themeColorRaw: String = ThemeColorOption.blue.rawValue
     @AppStorage("themeStyle") private var themeStyleRaw: String = ThemeStyle.immersive.rawValue
 
+    @State private var rippleColor: Color = .clear
+    @State private var rippleScale: CGFloat = 0.01
+    @State private var rippleOpacity: Double = 0
+    @State private var cardBounceScale: CGFloat = 1.0
+    @State private var cardTiltDegrees: Double = 0
+
     private var themeStyle: ThemeStyle {
         ThemeStyle(rawValue: themeStyleRaw) ?? .immersive
     }
@@ -189,6 +196,42 @@ struct AppearanceThemeView: View {
         isImmersive ? ThemeColorOption.allCases : ThemeColorOption.classicColors
     }
 
+    private var appearanceSelectionBinding: Binding<String> {
+        Binding(
+            get: { appearanceModeRaw },
+            set: { newVal in
+                guard newVal != appearanceModeRaw else { return }
+                let gen = UIImpactFeedbackGenerator(style: .soft)
+                gen.impactOccurred()
+                triggerPreviewWave(color: currentTheme.buttonColor, tilt: 3.5)
+                WindowTransitionHelper.crossDissolve(duration: 0.36) {
+                    appearanceModeRaw = newVal
+                }
+            }
+        )
+    }
+
+    private func triggerPreviewWave(color: Color, tilt: Double = 4.5) {
+        rippleColor = color
+        rippleScale = 0.08
+        rippleOpacity = 0.45
+
+        withAnimation(.spring(response: 0.22, dampingFraction: 0.65)) {
+            cardBounceScale = 0.965
+            cardTiltDegrees = tilt
+        }
+        withAnimation(.easeOut(duration: 0.52)) {
+            rippleScale = 2.6
+            rippleOpacity = 0
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.68)) {
+                cardBounceScale = 1.0
+                cardTiltDegrees = 0
+            }
+        }
+    }
+
     var body: some View {
         List {
             // Live Mini Preview Card
@@ -202,7 +245,7 @@ struct AppearanceThemeView: View {
 
             // Appearance Mode
             Section("外观模式") {
-                Picker("外观模式", selection: $appearanceModeRaw) {
+                Picker("外观模式", selection: appearanceSelectionBinding) {
                     ForEach(AppearanceMode.allCases) { mode in
                         Text(mode.title).tag(mode.rawValue)
                     }
@@ -216,11 +259,15 @@ struct AppearanceThemeView: View {
                 ForEach(ThemeStyle.allCases) { style in
                     let selected = themeStyle == style
                     Button {
-                        withAnimation(.easeInOut(duration: 0.22)) {
+                        guard themeStyle != style else { return }
+                        let gen = UIImpactFeedbackGenerator(style: .light)
+                        gen.impactOccurred()
+                        let targetColor = ThemeColorOption.resolved(raw: themeColorRaw, style: style)
+                        triggerPreviewWave(color: targetColor.buttonColor, tilt: style == .immersive ? 5.0 : -5.0)
+                        withAnimation(.spring(response: 0.42, dampingFraction: 0.80)) {
                             themeStyleRaw = style.rawValue
                             if style == .classic {
-                                let resolved = ThemeColorOption.resolved(raw: themeColorRaw, style: .classic)
-                                themeColorRaw = resolved.rawValue
+                                themeColorRaw = targetColor.rawValue
                             }
                         }
                     } label: {
@@ -256,10 +303,11 @@ struct AppearanceThemeView: View {
                             Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                                 .font(.title3)
                                 .foregroundStyle(selected ? currentTheme.color : Color.secondary.opacity(0.4))
+                                .scaleEffect(selected ? 1.06 : 1.0)
                         }
                         .padding(.vertical, 4)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(BouncyButtonStyle(scale: 0.97))
                 }
             } header: {
                 Text("主题风格")
@@ -272,24 +320,30 @@ struct AppearanceThemeView: View {
                     ForEach(availableColors) { option in
                         let isSelected = currentTheme == option
                         Button {
-                            withAnimation(.easeInOut(duration: 0.22)) {
+                            guard themeColorRaw != option.rawValue else { return }
+                            let gen = UIImpactFeedbackGenerator(style: .light)
+                            gen.impactOccurred()
+                            triggerPreviewWave(color: option.buttonColor, tilt: 4.0)
+                            withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
                                 themeColorRaw = option.rawValue
                             }
                         } label: {
                             VStack(spacing: 6) {
                                 ZStack {
-                                    if isSelected {
-                                        Circle()
-                                            .strokeBorder(option.color, lineWidth: 2.2)
-                                            .frame(width: 44, height: 44)
-                                    }
+                                    Circle()
+                                        .strokeBorder(option.color, lineWidth: 2.2)
+                                        .frame(width: 44, height: 44)
+                                        .scaleEffect(isSelected ? 1.0 : 0.72)
+                                        .opacity(isSelected ? 1.0 : 0.0)
                                     Circle()
                                         .fill(Color(hex: option.swatchHex))
                                         .frame(width: 34, height: 34)
+                                        .scaleEffect(isSelected ? 1.04 : 0.96)
                                     if isSelected {
                                         Image(systemName: "checkmark")
                                             .font(.caption.weight(.bold))
                                             .foregroundStyle(option.onButtonColor)
+                                            .transition(.scale.combined(with: .opacity))
                                     }
                                 }
                                 .frame(width: 44, height: 44)
@@ -300,7 +354,7 @@ struct AppearanceThemeView: View {
                             }
                             .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(BouncyButtonStyle(scale: 0.90))
                     }
                 }
                 .padding(.vertical, 6)
@@ -317,74 +371,88 @@ struct AppearanceThemeView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(currentTheme.effectivePageBackground(style: themeStyle))
+        .animation(.easeInOut(duration: 0.36), value: themeColorRaw)
+        .animation(.easeInOut(duration: 0.36), value: themeStyleRaw)
         .navigationTitle("外观与主题")
         .navigationBarTitleDisplayMode(.inline)
     }
 
     private var livePreviewCard: some View {
         VStack(spacing: 12) {
-            if isImmersive {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text("本月支出")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(currentTheme.heroSecondaryText)
-                        Spacer()
-                        Text("筛选")
-                            .font(.caption2.weight(.medium))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(currentTheme.heroSubtleSurface, in: Capsule())
+            ZStack {
+                if isImmersive {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("本月支出")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(currentTheme.heroSecondaryText)
+                            Spacer()
+                            Text("筛选")
+                                .font(.caption2.weight(.medium))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(currentTheme.heroSubtleSurface, in: Capsule())
+                                .foregroundStyle(currentTheme.heroPrimaryText)
+                        }
+                        Text("¥2,480.00")
+                            .font(.system(size: 26, weight: .bold, design: .rounded))
+                            .monospacedDigit()
                             .foregroundStyle(currentTheme.heroPrimaryText)
+                        HStack(spacing: 18) {
+                            Text("收入 ¥8,500.00")
+                                .font(.caption)
+                                .foregroundStyle(currentTheme.heroSecondaryText)
+                            Text("结余 ¥6,020.00")
+                                .font(.caption)
+                                .foregroundStyle(currentTheme.heroSecondaryText)
+                        }
                     }
-                    Text("¥2,480.00")
-                        .font(.system(size: 26, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(currentTheme.heroPrimaryText)
-                    HStack(spacing: 18) {
-                        Text("收入 ¥8,500.00")
-                            .font(.caption)
-                            .foregroundStyle(currentTheme.heroSecondaryText)
-                        Text("结余 ¥6,020.00")
-                            .font(.caption)
-                            .foregroundStyle(currentTheme.heroSecondaryText)
-                    }
-                }
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(currentTheme.heroGradient, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .shadow(color: currentTheme.shadowColor, radius: 8, x: 0, y: 3)
-            } else {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text("本月支出")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Color.secondary)
-                        Spacer()
-                        Text("筛选")
-                            .font(.caption2.weight(.medium))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(currentTheme.color.opacity(0.14), in: Capsule())
-                            .foregroundStyle(currentTheme.color)
-                    }
-                    Text("¥2,480.00")
-                        .font(.system(size: 26, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(Color.primary)
-                    HStack(spacing: 18) {
-                        Text("收入 ¥8,500.00")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Color.green)
-                        Text("结余 ¥6,020.00")
-                            .font(.caption.weight(.medium))
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(currentTheme.heroGradient, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .shadow(color: currentTheme.shadowColor, radius: 8, x: 0, y: 3)
+                } else {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("本月支出")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(Color.secondary)
+                            Spacer()
+                            Text("筛选")
+                                .font(.caption2.weight(.medium))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(currentTheme.color.opacity(0.14), in: Capsule())
+                                .foregroundStyle(currentTheme.color)
+                        }
+                        Text("¥2,480.00")
+                            .font(.system(size: 26, weight: .bold, design: .rounded))
+                            .monospacedDigit()
                             .foregroundStyle(Color.primary)
+                        HStack(spacing: 18) {
+                            Text("收入 ¥8,500.00")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(Color.green)
+                            Text("结余 ¥6,020.00")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(Color.primary)
+                        }
                     }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
+            .overlay(
+                Circle()
+                    .fill(rippleColor)
+                    .scaleEffect(rippleScale)
+                    .opacity(rippleOpacity)
+                    .allowsHitTesting(false)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .scaleEffect(cardBounceScale)
+            .rotation3DEffect(.degrees(cardTiltDegrees), axis: (x: 0.4, y: 1.0, z: 0), perspective: 0.65)
 
             HStack(spacing: 10) {
                 HStack(spacing: 5) {
@@ -1204,20 +1272,24 @@ struct ShortcutsGuideView: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("已内置 2 个系统快捷指令")
+                    Text("已内置 3 个系统快捷指令")
                         .font(.headline)
-                    Text("无需额外插件、不占多余侧载 App ID，纯离线运行。推荐使用苹果自带文字识别 + 轻记账「文字识别记账」实现支付成功页一键校对记账。")
+                    Text("无需额外插件、不占多余侧载 App ID，纯离线运行。内置「屏幕内容记账」（2 步免截图，零 OCR 误差）与「文字识别记账」（3 步截屏流）两种方案，可自由对比选择。")
                         .font(.subheadline)
                         .foregroundStyle(Color.secondary)
                 }
                 .padding(.vertical, 4)
             }
 
-            Section("推荐配置：支付成功页 3 步自动识字记账") {
-                stepRow(number: "1", title: "添加系统操作「截屏」", detail: "打开苹果「快捷指令」App 点「+」，搜索添加「截屏」（繁体系统为「拍摄屏幕快照」）。")
-                stepRow(number: "2", title: "添加系统操作「从图像提取文本」", detail: "它会自动连上第一步的「截屏」，由 iOS 系统原生高速提取画面文字。")
-                stepRow(number: "3", title: "添加「轻记账 → 文字识别记账」", detail: "它会自动承接第二步提取到的文字，自动筛查实付金额、商户备注、分类与微信/支付宝账户，并弹出轻记账校对页供你核对修改后点「保存」！")
-                stepRow(number: "4", title: "绑定操作按钮或轻点手机背面", detail: "在 iPhone「设置 → 操作按钮」或「辅助功能 → 触控 → 轻点背面」绑定这条快捷指令即可。")
+            Section("方案一（新推荐）：2 步免截图「屏幕内容记账」") {
+                stepRow(number: "1", title: "添加「获取屏幕上的内容」→ 选「文字」", detail: "在苹果「快捷指令」点「+」搜索「获取屏幕上的内容」（繁体为「取得螢幕上的內容」），类型选「文字」，范围保持「全部可见」。直接读取界面文字，免截屏、零 OCR 符号误差。")
+                stepRow(number: "2", title: "添加「轻记账 → 屏幕内容记账」", detail: "自动整包承接上一步的全部可见文本，智能过滤底部广告、验算原价与优惠券锁定实付金额、自动匹配分类与花呗/支付宝/微信账户，并弹出校对页；备注默认留空，可点「✨ 候选」一键选填商户。")
+                stepRow(number: "3", title: "绑定操作按钮或轻点手机背面", detail: "在 iPhone「设置 → 操作按钮」或「辅助功能 → 触控 → 轻点背面」绑定即可，付完款按一下 1 秒核对保存。")
+            }
+
+            Section("方案二（增强版）：3 步截屏「文字识别记账」") {
+                stepRow(number: "1", title: "添加「截屏」→「从图像提取文本」", detail: "先添加系统操作「截屏」（繁体「拍摄屏幕快照」），再接「从图像提取文本」，兼容所有老版本系统与图片画面。")
+                stepRow(number: "2", title: "添加「轻记账 → 文字识别记账」", detail: "同样享受全新解析引擎：自动兼容 OCR 符号误识别（如 · 7.60）、过滤优惠券与广告、自动选账户并提供备注候选按钮。")
             }
 
             Section("备选玩法：后台直接记一笔") {

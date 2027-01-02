@@ -1,5 +1,7 @@
 package com.atomic0717.qingjizhang.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -7,6 +9,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -77,31 +80,49 @@ fun QingJiZhangTheme(
 
     val isImmersive = themeStyle == ThemeStyle.IMMERSIVE
     val resolvedColor = ThemeColorOption.resolved(themeColor, themeStyle)
-    val accent = resolvedColor.color(isDark)
-    val btnColor = resolvedColor.buttonColor(isDark)
     val darkFg = resolvedColor.usesDarkForeground
-    val onBtn = resolvedColor.onButtonColor
-    val pageBg = if (isImmersive) {
+    val animSpec = tween<Color>(durationMillis = 360)
+
+    val accent by animateColorAsState(resolvedColor.color(isDark), animSpec, label = "accent")
+    val btnColor by animateColorAsState(resolvedColor.buttonColor(isDark), animSpec, label = "btnColor")
+    val onBtn by animateColorAsState(resolvedColor.onButtonColor, animSpec, label = "onBtn")
+
+    val targetPageBg = if (isImmersive) {
         resolvedColor.pageBackground(isDark)
     } else {
         if (isDark) Color(0xFF000000) else Color(0xFFF2F2F7)
     }
-    val heroBrush = Brush.linearGradient(resolvedColor.heroColors(isDark))
+    val pageBg by animateColorAsState(targetPageBg, animSpec, label = "pageBg")
+
+    val heroPair = resolvedColor.heroColors(isDark)
+    val heroStart by animateColorAsState(heroPair[0], animSpec, label = "heroStart")
+    val heroEnd by animateColorAsState(heroPair[1], animSpec, label = "heroEnd")
+    val heroBrush = Brush.linearGradient(listOf(heroStart, heroEnd))
+
+    val heroPrimary by animateColorAsState(if (darkFg) HeroDarkInk else Color.White, animSpec, label = "heroPrimary")
+    val heroSecondary by animateColorAsState(
+        if (darkFg) HeroDarkInk.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.78f),
+        animSpec,
+        label = "heroSecondary"
+    )
+    val surfaceColor by animateColorAsState(if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF), animSpec, label = "surface")
+    val onSurfaceColor by animateColorAsState(if (isDark) Color(0xFFF9FAFB) else Color(0xFF111827), animSpec, label = "onSurface")
+    val surfaceVarColor by animateColorAsState(if (isDark) Color(0xFF2C2C2E) else Color(0xFFEFEFF4), animSpec, label = "surfaceVar")
 
     val tokens = QingThemeTokens(
         accent = accent,
         buttonColor = btnColor,
         onButtonColor = onBtn,
         heroGradient = heroBrush,
-        heroPrimaryText = if (darkFg) HeroDarkInk else Color.White,
-        heroSecondaryText = if (darkFg) HeroDarkInk.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.78f),
+        heroPrimaryText = heroPrimary,
+        heroSecondaryText = heroSecondary,
         heroSubtleSurface = if (darkFg) HeroDarkInk.copy(alpha = 0.11f) else Color.White.copy(alpha = 0.20f),
         heroActiveSurface = if (darkFg) HeroDarkInk.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.30f),
         heroDivider = if (darkFg) HeroDarkInk.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.22f),
         heroAlertText = if (darkFg) Color(0xFFB91C1C) else HeroWarmHighlight,
         heroOverBudgetColor = if (darkFg) Color(0xFFDC2626) else HeroOverBudgetTint,
         heroProgressTrack = if (darkFg) HeroDarkInk.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.24f),
-        heroProgressFill = if (darkFg) HeroDarkInk else Color.White,
+        heroProgressFill = heroPrimary,
         pageBackground = pageBg,
         isDark = isDark,
         isImmersive = isImmersive
@@ -115,10 +136,10 @@ fun QingJiZhangTheme(
             onPrimaryContainer = onBtn,
             secondary = accent,
             background = pageBg,
-            onBackground = Color(0xFFF9FAFB),
-            surface = Color(0xFF1C1C1E),
-            onSurface = Color(0xFFF9FAFB),
-            surfaceVariant = Color(0xFF2C2C2E),
+            onBackground = onSurfaceColor,
+            surface = surfaceColor,
+            onSurface = onSurfaceColor,
+            surfaceVariant = surfaceVarColor,
             onSurfaceVariant = Color(0xFF9CA3AF),
             outlineVariant = Color(0xFF38383A)
         )
@@ -130,10 +151,10 @@ fun QingJiZhangTheme(
             onPrimaryContainer = onBtn,
             secondary = accent,
             background = pageBg,
-            onBackground = Color(0xFF111827),
-            surface = Color(0xFFFFFFFF),
-            onSurface = Color(0xFF111827),
-            surfaceVariant = Color(0xFFEFEFF4),
+            onBackground = onSurfaceColor,
+            surface = surfaceColor,
+            onSurface = onSurfaceColor,
+            surfaceVariant = surfaceVarColor,
             onSurfaceVariant = Color(0xFF6B7280),
             outlineVariant = Color(0xFFE5E5EA)
         )
