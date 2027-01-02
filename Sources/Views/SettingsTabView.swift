@@ -148,7 +148,7 @@ struct SettingsTabView: View {
                     HStack {
                         Text("应用版本")
                         Spacer()
-                        Text("轻记账 v1.4.3")
+                        Text("轻记账 v1.4.4")
                             .foregroundStyle(Color.secondary)
                     }
                 }
@@ -233,148 +233,170 @@ struct AppearanceThemeView: View {
     }
 
     var body: some View {
-        List {
-            // Live Mini Preview Card
-            Section {
-                livePreviewCard
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-            } header: {
-                Text("实时效果预览")
-            }
-
-            // Appearance Mode
-            Section("外观模式") {
-                Picker("外观模式", selection: appearanceSelectionBinding) {
-                    ForEach(AppearanceMode.allCases) { mode in
-                        Text(mode.title).tag(mode.rawValue)
-                    }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                // Live Mini Preview Card (unclipped in ScrollView!)
+                VStack(alignment: .leading, spacing: 8) {
+                    sectionTitle("实时效果预览")
+                    livePreviewCard
                 }
-                .pickerStyle(.segmented)
-                .padding(.vertical, 2)
-            }
 
-            // Theme Style Switcher (Immersive vs Classic Pure)
-            Section {
-                ForEach(ThemeStyle.allCases) { style in
-                    let selected = themeStyle == style
-                    Button {
-                        guard themeStyle != style else { return }
-                        let gen = UIImpactFeedbackGenerator(style: .light)
-                        gen.impactOccurred()
-                        let targetColor = ThemeColorOption.resolved(raw: themeColorRaw, style: style)
-                        triggerPreviewWave(color: targetColor.buttonColor, tilt: style == .immersive ? 5.0 : -5.0)
-                        withAnimation(.spring(response: 0.42, dampingFraction: 0.80)) {
-                            themeStyleRaw = style.rawValue
-                            if style == .classic {
-                                themeColorRaw = targetColor.rawValue
-                            }
+                // Appearance Mode
+                VStack(alignment: .leading, spacing: 8) {
+                    sectionTitle("外观模式")
+                    Picker("外观模式", selection: appearanceSelectionBinding) {
+                        ForEach(AppearanceMode.allCases) { mode in
+                            Text(mode.title).tag(mode.rawValue)
                         }
-                    } label: {
-                        HStack(spacing: 12) {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(style == .immersive ? currentTheme.buttonColor : Color(.tertiarySystemFill))
-                                    .frame(width: 38, height: 38)
-                                Image(systemName: style == .immersive ? "sparkles" : "square.fill.on.square.fill")
-                                    .font(.system(size: 16, weight: .semibold))
-                                    .foregroundStyle(style == .immersive ? currentTheme.onButtonColor : currentTheme.color)
-                            }
-
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack(spacing: 6) {
-                                    Text(style.title)
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(Color.primary)
-                                    Text(style == .immersive ? "7 色可选" : "4 色精选")
-                                        .font(.caption2.weight(.medium))
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(currentTheme.color.opacity(0.13), in: Capsule())
-                                        .foregroundStyle(currentTheme.color)
-                                }
-                                Text(style.subtitle)
-                                    .font(.caption)
-                                    .foregroundStyle(Color.secondary)
-                            }
-
-                            Spacer()
-
-                            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                                .font(.title3)
-                                .foregroundStyle(selected ? currentTheme.color : Color.secondary.opacity(0.4))
-                                .scaleEffect(selected ? 1.06 : 1.0)
-                        }
-                        .padding(.vertical, 4)
                     }
-                    .buttonStyle(BouncyButtonStyle(scale: 0.97))
+                    .pickerStyle(.segmented)
+                    .padding(12)
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
-            } header: {
-                Text("主题风格")
-            }
 
-            // Color Palette (7 colors in 4-col grid for Immersive, 4 curated colors in 1 row for Classic Pure)
-            Section {
-                let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
-                LazyVGrid(columns: columns, spacing: 14) {
-                    ForEach(availableColors) { option in
-                        let isSelected = currentTheme == option
-                        Button {
-                            guard themeColorRaw != option.rawValue else { return }
-                            let gen = UIImpactFeedbackGenerator(style: .light)
-                            gen.impactOccurred()
-                            triggerPreviewWave(color: option.buttonColor, tilt: 4.0)
-                            withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
-                                themeColorRaw = option.rawValue
-                            }
-                        } label: {
-                            VStack(spacing: 6) {
-                                ZStack {
-                                    Circle()
-                                        .strokeBorder(option.color, lineWidth: 2.2)
-                                        .frame(width: 44, height: 44)
-                                        .scaleEffect(isSelected ? 1.0 : 0.72)
-                                        .opacity(isSelected ? 1.0 : 0.0)
-                                    Circle()
-                                        .fill(Color(hex: option.swatchHex))
-                                        .frame(width: 34, height: 34)
-                                        .scaleEffect(isSelected ? 1.04 : 0.96)
-                                    if isSelected {
-                                        Image(systemName: "checkmark")
-                                            .font(.caption.weight(.bold))
-                                            .foregroundStyle(option.onButtonColor)
-                                            .transition(.scale.combined(with: .opacity))
+                // Theme Style Switcher (Immersive vs Classic Pure)
+                VStack(alignment: .leading, spacing: 8) {
+                    sectionTitle("主题风格")
+                    VStack(spacing: 0) {
+                        ForEach(Array(ThemeStyle.allCases.enumerated()), id: \.element.id) { idx, style in
+                            let selected = themeStyle == style
+                            Button {
+                                guard themeStyle != style else { return }
+                                let gen = UIImpactFeedbackGenerator(style: .light)
+                                gen.impactOccurred()
+                                let targetColor = ThemeColorOption.resolved(raw: themeColorRaw, style: style)
+                                triggerPreviewWave(color: targetColor.buttonColor, tilt: style == .immersive ? 5.0 : -5.0)
+                                withAnimation(.spring(response: 0.42, dampingFraction: 0.80)) {
+                                    themeStyleRaw = style.rawValue
+                                    if style == .classic {
+                                        themeColorRaw = targetColor.rawValue
                                     }
                                 }
-                                .frame(width: 44, height: 44)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            .fill(style == .immersive ? currentTheme.buttonColor : Color(.tertiarySystemFill))
+                                            .frame(width: 38, height: 38)
+                                        Image(systemName: style == .immersive ? "sparkles" : "square.fill.on.square.fill")
+                                            .font(.system(size: 16, weight: .semibold))
+                                            .foregroundStyle(style == .immersive ? currentTheme.onButtonColor : currentTheme.color)
+                                    }
 
-                                Text(option.title)
-                                    .font(.caption2.weight(isSelected ? .semibold : .regular))
-                                    .foregroundStyle(isSelected ? option.color : Color.secondary)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        HStack(spacing: 6) {
+                                            Text(style.title)
+                                                .font(.subheadline.weight(.semibold))
+                                                .foregroundStyle(Color.primary)
+                                            Text(style == .immersive ? "7 色可选" : "4 色精选")
+                                                .font(.caption2.weight(.medium))
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 2)
+                                                .background(currentTheme.color.opacity(0.13), in: Capsule())
+                                                .foregroundStyle(currentTheme.color)
+                                        }
+                                        Text(style.subtitle)
+                                            .font(.caption)
+                                            .foregroundStyle(Color.secondary)
+                                    }
+
+                                    Spacer()
+
+                                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                        .font(.title3)
+                                        .foregroundStyle(selected ? currentTheme.color : Color.secondary.opacity(0.4))
+                                        .scaleEffect(selected ? 1.06 : 1.0)
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 12)
+                                .contentShape(Rectangle())
                             }
-                            .frame(maxWidth: .infinity)
+                            .buttonStyle(BouncyButtonStyle(scale: 0.98))
+
+                            if idx < ThemeStyle.allCases.count - 1 {
+                                Divider()
+                                    .padding(.leading, 64)
+                            }
                         }
-                        .buttonStyle(BouncyButtonStyle(scale: 0.90))
                     }
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
-                .padding(.vertical, 6)
-            } header: {
-                Text(isImmersive ? "沉浸主题色（7 套）" : "经典纯色（4 套）")
-            } footer: {
-                Text(
-                    isImmersive
-                        ? "沉浸换肤会同步更改明细/资产/统计顶部渐变总览卡、全站按钮以及页面柔和背景底色。"
-                        : "经典纯色延续 v1.4.0 极简纯白/深灰卡片与系统净底色，仅在图标、按钮和关键选中态以强调色点缀。"
-                )
+
+                // Color Palette (7 colors in 4-col grid for Immersive, 4 curated colors in 1 row for Classic Pure)
+                VStack(alignment: .leading, spacing: 8) {
+                    sectionTitle(isImmersive ? "沉浸主题色（7 套）" : "经典纯色（4 套）")
+                    VStack(alignment: .leading, spacing: 12) {
+                        let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
+                        LazyVGrid(columns: columns, spacing: 14) {
+                            ForEach(availableColors) { option in
+                                let isSelected = currentTheme == option
+                                Button {
+                                    guard themeColorRaw != option.rawValue else { return }
+                                    let gen = UIImpactFeedbackGenerator(style: .light)
+                                    gen.impactOccurred()
+                                    triggerPreviewWave(color: option.buttonColor, tilt: 4.0)
+                                    withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
+                                        themeColorRaw = option.rawValue
+                                    }
+                                } label: {
+                                    VStack(spacing: 6) {
+                                        ZStack {
+                                            Circle()
+                                                .strokeBorder(option.color, lineWidth: 2.2)
+                                                .frame(width: 44, height: 44)
+                                                .scaleEffect(isSelected ? 1.0 : 0.72)
+                                                .opacity(isSelected ? 1.0 : 0.0)
+                                            Circle()
+                                                .fill(Color(hex: option.swatchHex))
+                                                .frame(width: 34, height: 34)
+                                                .scaleEffect(isSelected ? 1.04 : 0.96)
+                                            if isSelected {
+                                                Image(systemName: "checkmark")
+                                                    .font(.caption.weight(.bold))
+                                                    .foregroundStyle(option.onButtonColor)
+                                                    .transition(.scale.combined(with: .opacity))
+                                            }
+                                        }
+                                        .frame(width: 44, height: 44)
+
+                                        Text(option.title)
+                                            .font(.caption2.weight(isSelected ? .semibold : .regular))
+                                            .foregroundStyle(isSelected ? option.color : Color.secondary)
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(BouncyButtonStyle(scale: 0.90))
+                            }
+                        }
+                    }
+                    .padding(14)
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+                    Text(
+                        isImmersive
+                            ? "沉浸换肤会同步更改明细/资产/统计顶部渐变总览卡、全站按钮以及页面柔和背景底色。"
+                            : "经典纯色延续 v1.4.0 极简纯白/深灰卡片与系统净底色，仅在图标、按钮和关键选中态以强调色点缀。"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(Color.secondary)
+                    .padding(.horizontal, 6)
+                }
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .background(currentTheme.effectivePageBackground(style: themeStyle))
+        .background(currentTheme.effectivePageBackground(style: themeStyle).ignoresSafeArea())
         .animation(.easeInOut(duration: 0.36), value: themeColorRaw)
         .animation(.easeInOut(duration: 0.36), value: themeStyleRaw)
         .navigationTitle("外观与主题")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(Color.secondary)
+            .padding(.horizontal, 6)
     }
 
     private var livePreviewCard: some View {
@@ -409,8 +431,7 @@ struct AppearanceThemeView: View {
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(currentTheme.heroGradient, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .shadow(color: currentTheme.shadowColor, radius: 8, x: 0, y: 3)
+                    .background(currentTheme.heroGradient)
                 } else {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
@@ -440,7 +461,7 @@ struct AppearanceThemeView: View {
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .background(Color(.secondarySystemGroupedBackground))
                 }
             }
             .overlay(
@@ -450,7 +471,8 @@ struct AppearanceThemeView: View {
                     .opacity(rippleOpacity)
                     .allowsHitTesting(false)
             )
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .shadow(color: isImmersive ? currentTheme.shadowColor : Color.black.opacity(0.05), radius: 10, x: 0, y: 4)
             .scaleEffect(cardBounceScale)
             .rotation3DEffect(.degrees(cardTiltDegrees), axis: (x: 0.4, y: 1.0, z: 0), perspective: 0.65)
 
